@@ -22,6 +22,7 @@ import {
   steppedTime,
   type PlaybackKey,
 } from "./videoPlaybackModel";
+import { rangeDrag } from "../../../ui/rangeRelease";
 
 /// Applies a viewer key to `videos` (the first leads); true when it was the viewer's.
 export function applyPlaybackKey(key: PlaybackKey, videos: HTMLVideoElement[]): boolean {
@@ -118,6 +119,8 @@ export function PlaybackBar({ videos, transport = false }: { videos: () => HTMLV
           </button>
           <input
             type="range"
+            // Ends a drag whose release the page never hears (rangeRelease.ts).
+            {...rangeDrag()}
             className="cv-playback__scrub"
             aria-label={t("media.position")}
             min={0}
