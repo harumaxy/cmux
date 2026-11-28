@@ -1,0 +1,476 @@
+diff --git a/webviews/src/agent-session/acpmux-preview/PreviewApp.tsx b/webviews/src/agent-session/acpmux-preview/PreviewApp.tsx
+index 8d6ed9694b42..86128d4641df 100644
+--- a/webviews/src/agent-session/acpmux-preview/PreviewApp.tsx
++++ b/webviews/src/agent-session/acpmux-preview/PreviewApp.tsx
+@@ -4,6 +4,7 @@ import { AcpmuxApp } from "../acpmux/App";
+ import { applyAgentTheme } from "../shared/theme";
+ import type { AcpmuxRow, AcpmuxSnapshot } from "../acpmux/model";
+ import { previewFixtures, type PreviewFixture } from "./fixtures";
++import { rangeDrag } from "../../ui/rangeRelease";
+ 
+ type BridgeMessage = { id?: string; method?: string; params?: Record<string, unknown> };
+ 
+@@ -194,6 +195,8 @@ function PreviewControls({ bridge, onFixture }: { bridge: MockBridge; onFixture:
+         Width{" "}
+         <input
+           type="range"
++          // Ends a drag whose release the page never hears (rangeRelease.ts).
++          {...rangeDrag()}
+           aria-label="Preview width"
+           min="420"
+           max="1280"
+diff --git a/webviews/src/agent-session/acpmux/ChatDisplaySettings.tsx b/webviews/src/agent-session/acpmux/ChatDisplaySettings.tsx
+index d264d2a466dc..6ddb9233b29d 100644
+--- a/webviews/src/agent-session/acpmux/ChatDisplaySettings.tsx
++++ b/webviews/src/agent-session/acpmux/ChatDisplaySettings.tsx
+@@ -18,6 +18,7 @@ import {
+   type ChatFontChoice,
+ } from "./chatDisplay";
+ import { CODE_FONT_SUGGESTIONS } from "./chatDisplaySettingsModel";
++import { rangeDrag } from "../../ui/rangeRelease";
+ const shown = (value: number) => String(Number(value.toFixed(2)));
+ 
+ export function ChatDisplaySettings({
+@@ -217,6 +218,8 @@ function Slider({
+       <span>{label}</span>
+       <input
+         type="range"
++        // Ends a drag whose release the page never hears (rangeRelease.ts).
++        {...rangeDrag()}
+         aria-label={label}
+         min={range.min}
+         max={range.max}
+diff --git a/webviews/src/agent-session/acpmux/EffortTrack.tsx b/webviews/src/agent-session/acpmux/EffortTrack.tsx
+index 9ee0230789e5..a988a6d0bd5e 100644
+--- a/webviews/src/agent-session/acpmux/EffortTrack.tsx
++++ b/webviews/src/agent-session/acpmux/EffortTrack.tsx
+@@ -3,6 +3,7 @@ import type { Choice } from "./composerPickerModel";
+ import type { ReasoningSliderStyle } from "./composerSettings";
+ import { useT } from "./i18n";
+ import { effortStopShare } from "./effortTrackModel";
++import { rangeDrag } from "../../ui/rangeRelease";
+ /// The effort's stepped slider: a native range input (arrow keys, Home and End step it), drawn
+ /// as a track with one stop per level the agent offers (a click on the track jumps to the
+ /// nearest stop), over its ends (Faster, Smarter) and the level the model recommends. The model
+@@ -72,6 +73,8 @@ export function EffortTrack({
+           ref={range}
+           className="acpmux-effort-range"
+           type="range"
++          // Ends a drag whose release the page never hears (rangeRelease.ts).
++          {...rangeDrag()}
+           min={0}
+           max={Math.max(efforts.length - 1, 0)}
+           step={1}
+diff --git a/webviews/src/agent-session/acpmux/chips/VideoPlayback.tsx b/webviews/src/agent-session/acpmux/chips/VideoPlayback.tsx
+index 23eeb7ddf43a..6268c0c925ba 100644
+--- a/webviews/src/agent-session/acpmux/chips/VideoPlayback.tsx
++++ b/webviews/src/agent-session/acpmux/chips/VideoPlayback.tsx
+@@ -22,6 +22,7 @@ import {
+   steppedTime,
+   type PlaybackKey,
+ } from "./videoPlaybackModel";
++import { rangeDrag } from "../../../ui/rangeRelease";
+ 
+ /// Applies a viewer key to `videos` (the first leads); true when it was the viewer's.
+ export function applyPlaybackKey(key: PlaybackKey, videos: HTMLVideoElement[]): boolean {
+@@ -118,6 +119,8 @@ export function PlaybackBar({ videos, transport = false }: { videos: () => HTMLV
+           </button>
+           <input
+             type="range"
++            // Ends a drag whose release the page never hears (rangeRelease.ts).
++            {...rangeDrag()}
+             className="cv-playback__scrub"
+             aria-label={t("media.position")}
+             min={0}
+diff --git a/webviews/src/agent-session/acpmux/place/AutoReserveControl.tsx b/webviews/src/agent-session/acpmux/place/AutoReserveControl.tsx
+index 3ddc442f3ba2..7ec84ae51562 100644
+--- a/webviews/src/agent-session/acpmux/place/AutoReserveControl.tsx
++++ b/webviews/src/agent-session/acpmux/place/AutoReserveControl.tsx
+@@ -11,6 +11,7 @@ import {
+   type MoveReason,
+ } from "./autoReserveModel";
+ import "./autoReserve.css";
++import { rangeDrag } from "../../../ui/rangeRelease";
+ 
+ const percent = (share: number) => intl.NumberFormat(currentLanguage(), { style: "percent" }).format(share);
+ const clock = (atMs: number) =>
+@@ -84,6 +85,8 @@ export function AutoReserveControl({
+         <div className="acpmux-reserve-slider">
+           <input
+             type="range"
++            // Ends a drag whose release the page never hears (rangeRelease.ts).
++            {...rangeDrag()}
+             min={0}
+             max={RESERVE_STOPS.length - 1}
+             step={1}
+diff --git a/webviews/src/agent-session/acpmux/replay/ReplayScreen.tsx b/webviews/src/agent-session/acpmux/replay/ReplayScreen.tsx
+index 51bbe42f0f47..f0f6cd9af949 100644
+--- a/webviews/src/agent-session/acpmux/replay/ReplayScreen.tsx
++++ b/webviews/src/agent-session/acpmux/replay/ReplayScreen.tsx
+@@ -14,6 +14,7 @@ import {
+   type ReplayTimeline,
+ } from "./timeline";
+ import "./replay.css";
++import { rangeDrag } from "../../../ui/rangeRelease";
+ 
+ type Loaded = { client: AcpmuxDirectClient; timeline: ReplayTimeline };
+ 
+@@ -204,6 +205,8 @@ export function ReplayScreen({
+               <input
+                 ref={scrub}
+                 type="range"
++                // Ends a drag whose release the page never hears (rangeRelease.ts).
++                {...rangeDrag()}
+                 className="acpmux-replay-scrub"
+                 min={0}
+                 max={Math.max(loaded.timeline.duration, 1)}
+diff --git a/webviews/src/apps/scene/SceneRenderer.tsx b/webviews/src/apps/scene/SceneRenderer.tsx
+index 2f210a2f27d6..2c072b993898 100644
+--- a/webviews/src/apps/scene/SceneRenderer.tsx
++++ b/webviews/src/apps/scene/SceneRenderer.tsx
+@@ -45,6 +45,7 @@ import {
+ import type { SceneNode, SceneStore } from "./store";
+ import { currentMotionEnv, useSceneMotion, type MotionPart } from "./useSceneMotion";
+ import "./scene.css";
++import { rangeDrag } from "../../ui/rangeRelease";
+ 
+ export type SceneDispatch = (node: string, event: string, payload?: unknown) => void;
+ /** The embedding host resolves an app-relative bundle path to a trusted local resource URL.
+@@ -299,15 +300,8 @@ function SceneSlider({ node, dispatch, disabled }: { node: SceneNode; dispatch:
+       value={shown}
+       disabled={!live}
+       aria-label={sceneText(node.props.help) || undefined}
+-      onPointerDown={(event) => {
+-        dragging.current = true;
+-        // A release outside the track still ends the drag here.
+-        event.currentTarget.setPointerCapture?.(event.pointerId);
+-      }}
+-      onPointerUp={endDrag}
+-      onPointerCancel={endDrag}
+-      onLostPointerCapture={endDrag}
+-      onBlur={endDrag}
++      // No pointer capture (rangeRelease.ts): the thumb holds the mouse for its drag.
++      {...rangeDrag({ start: () => (dragging.current = true), end: endDrag })}
+       onChange={(event) => {
+         if (!live) return;
+         const snapped = sliderSnap(Number(event.currentTarget.value), range, step);
+diff --git a/webviews/src/pages/debug-settings/TunableControl.tsx b/webviews/src/pages/debug-settings/TunableControl.tsx
+index c9c879c45953..bead52b1ad22 100644
+--- a/webviews/src/pages/debug-settings/TunableControl.tsx
++++ b/webviews/src/pages/debug-settings/TunableControl.tsx
+@@ -4,6 +4,7 @@
+ import { useState, type KeyboardEvent } from "react";
+ import { Select } from "../../ui/Select";
+ import type { NumberLimits, SpringValue, TunableControl, TunableRow, TunableUnit, TunableValue } from "./types";
++import { rangeDrag } from "../../ui/rangeRelease";
+ 
+ const UNIT_SUFFIX: Record<TunableUnit, string> = {
+   points: "pt",
+@@ -68,6 +69,8 @@ function NumberField({
+     <span className="ds-number">
+       <input
+         type="range"
++        // Ends a drag whose release the page never hears (rangeRelease.ts).
++        {...rangeDrag()}
+         className="ds-slider"
+         aria-label={label}
+         min={min}
+diff --git a/webviews/src/pages/home-channels/PictureCrop.tsx b/webviews/src/pages/home-channels/PictureCrop.tsx
+index 016f143e08bc..0982a2b48987 100644
+--- a/webviews/src/pages/home-channels/PictureCrop.tsx
++++ b/webviews/src/pages/home-channels/PictureCrop.tsx
+@@ -2,6 +2,7 @@
+ // zooms. A GIF is not placed here; it keeps its motion and is drawn centered.
+ import { useRef } from "react";
+ import { cropSquare, dragCrop, MAX_ZOOM, type PictureCrop as Crop } from "./picture";
++import { rangeDrag } from "../../ui/rangeRelease";
+ 
+ const VIEW = 160;
+ 
+@@ -58,6 +59,8 @@ export function PictureCrop({
+         <span className="lg-form-label">{labels.zoom}</span>
+         <input
+           type="range"
++          // Ends a drag whose release the page never hears (rangeRelease.ts).
++          {...rangeDrag()}
+           min={1}
+           max={MAX_ZOOM}
+           step={0.01}
+diff --git a/webviews/src/pages/markdown/ReadingSettings.tsx b/webviews/src/pages/markdown/ReadingSettings.tsx
+index 13c5beaee6ab..a6c25dc098ba 100644
+--- a/webviews/src/pages/markdown/ReadingSettings.tsx
++++ b/webviews/src/pages/markdown/ReadingSettings.tsx
+@@ -19,6 +19,7 @@ import {
+ import { L } from "./strings";
+ import { WidthField } from "./WidthField";
+ import { intl } from "../../ui/intl";
++import { rangeDrag } from "../../ui/rangeRelease";
+ 
+ /** What the popover changes: one option's value, or null to reset every option. */
+ export interface ReadingSettingsActions {
+@@ -169,6 +170,8 @@ function Slider({
+         aria-label={label}
+         className="md-reading-slider"
+         type="range"
++        // Ends a drag whose release the page never hears (rangeRelease.ts).
++        {...rangeDrag()}
+         min={range.min}
+         max={range.max}
+         step={range.step}
+diff --git a/webviews/src/pages/onboarding/MakeItYoursStep.tsx b/webviews/src/pages/onboarding/MakeItYoursStep.tsx
+index e33555599bcd..7365fd44fad1 100644
+--- a/webviews/src/pages/onboarding/MakeItYoursStep.tsx
++++ b/webviews/src/pages/onboarding/MakeItYoursStep.tsx
+@@ -60,6 +60,7 @@ import {
+ } from "./walk";
+ import { SHELF_SETUPS, keepSetup, revertSetup, shelfValues, trySetup, type SetupId, type Shelf } from "./setupShelf";
+ import { Faces } from "./walkLook";
++import { rangeDrag } from "../../ui/rangeRelease";
+ 
+ /** The looks of the screen (the gallery's variant switch): `preview` ships. */
+ export type MakeItYoursLook = "preview" | "segmented" | "form" | "cards" | "rows";
+@@ -138,9 +139,6 @@ function OpacitySlider({ value, label, disabled }: { value: number; label: strin
+           aria-labelledby="onb-make-opacity-label"
+           aria-valuetext={percent(shown)}
+           disabled={disabled}
+-          onPointerDown={() => {
+-            dragging.current = true;
+-          }}
+           onChange={(event) => {
+             const next = Number(event.currentTarget.value);
+             if (dragging.current) {
+@@ -151,10 +149,8 @@ function OpacitySlider({ value, label, disabled }: { value: number; label: strin
+             // A key (or an assistive app's step): its own gesture, written now.
+             send(next);
+           }}
+-          onPointerUp={release}
+-          onPointerCancel={release}
+-          onLostPointerCapture={release}
+-          onBlur={release}
++          // A drag on the thumb ends on its mouseup, with no pointerup (rangeRelease.ts).
++          {...rangeDrag({ start: () => (dragging.current = true), end: release })}
+         />
+         <span className="onb-make-adjust-value" aria-hidden="true">
+           {percent(shown)}
+diff --git a/webviews/src/pages/settings/components/BackdropScope.tsx b/webviews/src/pages/settings/components/BackdropScope.tsx
+index 087e152dee5b..de5fa8e05522 100644
+--- a/webviews/src/pages/settings/components/BackdropScope.tsx
++++ b/webviews/src/pages/settings/components/BackdropScope.tsx
+@@ -6,6 +6,7 @@ import { useStore } from "../context";
+ import type { WorkspaceBackground } from "../ops";
+ import { t } from "../strings";
+ import { rangeFill } from "../format";
++import { rangeDrag } from "../../../ui/rangeRelease";
+ 
+ /** The tile that clears a workspace's own background, so it follows All Workspaces again. */
+ export const FOLLOW_ID = "follow";
+@@ -152,17 +153,14 @@ export function WorkspaceOpacity({
+                   if (keySave.current !== null) clearTimeout(keySave.current);
+                   keySave.current = setTimeout(release, KEY_SAVE_MS);
+                 }}
+-                onPointerDown={() => {
+-                  dragging.current = true;
+-                }}
+-                onPointerUp={() => {
+-                  dragging.current = false;
+-                  release();
+-                }}
+-                onBlur={() => {
+-                  dragging.current = false;
+-                  release();
+-                }}
++                // A drag on the thumb ends on its mouseup, with no pointerup (rangeRelease.ts).
++                {...rangeDrag({
++                  start: () => (dragging.current = true),
++                  end: () => {
++                    dragging.current = false;
++                    release();
++                  },
++                })}
+               />
+               {stored !== null && (
+                 <Button variant="ghost" size="sm" type="button" className="link-button" onClick={() => void save(null)}>
+diff --git a/webviews/src/pages/settings/components/DensityCard.tsx b/webviews/src/pages/settings/components/DensityCard.tsx
+index d0056ca153f3..4e22e862e5db 100644
+--- a/webviews/src/pages/settings/components/DensityCard.tsx
++++ b/webviews/src/pages/settings/components/DensityCard.tsx
+@@ -33,6 +33,7 @@ import {
+ import { t } from "../strings";
+ import { SettingRow } from "./SettingRow";
+ import { rangeFill } from "../format";
++import { rangeDrag } from "../../../ui/rangeRelease";
+ 
+ const EXACT: ReadonlyArray<keyof typeof PAIRS> = ["sidebarRowHeight", "tabHeight", "itemCornerRadius", "iconSize"];
+ 
+@@ -104,6 +105,8 @@ function Slider({
+       <span>{label}</span>
+       <input
+         type="range"
++        // Ends a drag whose release the page never hears (rangeRelease.ts).
++        {...rangeDrag()}
+         aria-label={label}
+         name={name}
+         min={range.min}
+diff --git a/webviews/src/pages/settings/components/ThemeTokens.tsx b/webviews/src/pages/settings/components/ThemeTokens.tsx
+index 1559cfa411a0..adfbd0e76674 100644
+--- a/webviews/src/pages/settings/components/ThemeTokens.tsx
++++ b/webviews/src/pages/settings/components/ThemeTokens.tsx
+@@ -21,6 +21,7 @@ import {
+   tokenContrast,
+ } from "../../../theme/tokenTuning";
+ import { t } from "../strings";
++import { rangeDrag } from "../../../ui/rangeRelease";
+ 
+ const NAMED: ThemeEditToken[] = ["background", "foreground", "cursor", "selection", "accent"];
+ 
+@@ -299,6 +300,8 @@ function Slider({
+       <span className="token-tuner-slider-label">{label}</span>
+       <input
+         type="range"
++        // Ends a drag whose release the page never hears (rangeRelease.ts).
++        {...rangeDrag()}
+         aria-label={label}
+         min={0}
+         max={max}
+diff --git a/webviews/src/pages/settings/editors/NumberEditor.tsx b/webviews/src/pages/settings/editors/NumberEditor.tsx
+index a28f0a3940ee..00df53b6f5d1 100644
+--- a/webviews/src/pages/settings/editors/NumberEditor.tsx
++++ b/webviews/src/pages/settings/editors/NumberEditor.tsx
+@@ -5,6 +5,7 @@ import { text } from "../strings";
+ import { NumberField } from "./NumberField";
+ import type { EditorProps } from "./types";
+ import { rangeFill } from "../format";
++import { rangeDrag } from "../../../ui/rangeRelease";
+ 
+ /**
+  * Slider + field. While the slider moves the page sends `preview` (never written); releasing
+@@ -73,13 +74,10 @@ export function NumberEditor({ row, value, disabled, labelId }: EditorProps) {
+           setDrag(next);
+           store.preview(row.key, next);
+         }}
+-        onPointerDown={(event) => {
+-          // The release reaches the slider even when the pointer leaves it mid-drag.
+-          event.currentTarget.setPointerCapture?.(event.pointerId);
+-        }}
+-        onPointerUp={release}
++        // No pointer capture (rangeRelease.ts): the native `change` above is the release wherever
++        // the pointer is; these end it too.
++        {...rangeDrag({ end: release })}
+         onKeyUp={release}
+-        onBlur={release}
+       />
+       <NumberField
+         value={drag ?? stored}
+diff --git a/webviews/src/ui/MediaCompare.tsx b/webviews/src/ui/MediaCompare.tsx
+index 58f34f59a828..2ffa9b12c5fd 100644
+--- a/webviews/src/ui/MediaCompare.tsx
++++ b/webviews/src/ui/MediaCompare.tsx
+@@ -6,6 +6,7 @@
+ // under a highlight (pages/changelog) and the agent chat under a turn's edited files.
+ import { useState, type CSSProperties } from "react";
+ import "./mediaCompare.css";
++import { rangeDrag } from "./rangeRelease";
+ 
+ export type CompareMode = "slider" | "side" | "toggle";
+ 
+@@ -58,6 +59,8 @@ export function MediaCompare({
+           </span>
+           <input
+             type="range"
++            // Ends a drag whose release the page never hears (rangeRelease.ts).
++            {...rangeDrag()}
+             className="ui-compare-range"
+             min={0}
+             max={100}
+diff --git a/webviews/src/ui/rangeRelease.ts b/webviews/src/ui/rangeRelease.ts
+new file mode 100644
+index 000000000000..80a7708ad20b
+--- /dev/null
++++ b/webviews/src/ui/rangeRelease.ts
+@@ -0,0 +1,86 @@
++// A native range slider's drag, ended on every release, including one the page never hears
++// (https://github.com/manaflow-ai/cmux/issues/65781: "it drags left and right even when im not mouse
++// down").
++//
++// The engine's slider thumb holds the mouse itself for its drag and leaves drag mode only when the
++// thumb gets the mouseup; until then every move over it drags it, with no button down. So:
++//
++// - Never call setPointerCapture on a range input (or an ancestor of one). In WebKit the capture
++//   takes the mouseup from the thumb, which then never leaves drag mode and sends no `change`.
++// - Without a capture, a WebKit drag that starts on the thumb reaches the input as `mouseup` (then
++//   the native `change`) wherever the pointer is released, and sends no `pointerup`; a press on the
++//   track sends both. A slider that tracks its own drag ends it on any of them.
++// - A release can also never reach the page at all (let go over another window, or the page's window
++//   moved or lost the mouse mid-drag). The page then hears its next move with no button down, or the
++//   window's blur. Toggling `disabled` is the one page-side call that ends the engine's thumb drag in
++//   WebKit and Chromium alike (a synthetic mouseup or a blur does not); it keeps the focus. Chromium
++//   already ends a drag on its first buttonless move by itself; WebKit does not, so this does it in
++//   both. Both engines read the buttons from the system's mouse state, so input posted without it
++//   (a driver that sends no button state) ends a drag here as it does in Chromium.
++
++import type { PointerEvent as ReactPointerEvent } from "react";
++
++export interface RangeDrag {
++  /** A primary press on the slider started a drag. */
++  start?(): void;
++  /** The drag ended: released, cancelled, blurred, or its release lost. May run more than once per drag. */
++  end?(): void;
++}
++
++/** The range input's handlers for a drag that ends on every release (spread them on the input). */
++export function rangeDrag({ start, end = () => {} }: RangeDrag = {}) {
++  return {
++    onPointerDown(event: ReactPointerEvent<HTMLInputElement>) {
++      // A secondary press drags nothing (and a context menu takes its release).
++      if (event.button > 0) return;
++      start?.();
++      // A lost release cancels the press on the input, so the handler that ends it is this render's
++      // or a later one's `onPointerCancel`, never this press's (a stale `end` reads stale state).
++      watchRangePress(event.currentTarget);
++    },
++    onMouseUp: end,
++    onPointerUp: end,
++    onPointerCancel: end,
++    onBlur: end,
++  };
++}
++
++/** The events a release the page hears sends. */
++const RELEASES = ["mouseup", "pointerup", "pointercancel"] as const;
++
++/**
++ * Follows a press on `input` until its release. A release the page never hears (a move with no
++ * button down, or the window's blur, first) ends the engine's thumb drag and sends the input a
++ * `pointercancel`, which ends the slider's own drag. Returns a stop.
++ */
++export function watchRangePress(input: HTMLInputElement): () => void {
++  const doc = input.ownerDocument;
++  const view = doc.defaultView;
++  const released = () => stop();
++  const lose = () => {
++    stop();
++    endThumbDrag(input);
++    if (view) input.dispatchEvent(new view.Event("pointercancel", { bubbles: true }));
++  };
++  const moved = (event: MouseEvent) => {
++    if (event.buttons === 0) lose();
++  };
++  function stop() {
++    for (const type of RELEASES) doc.removeEventListener(type, released, true);
++    doc.removeEventListener("pointermove", moved, true);
++    doc.removeEventListener("mousemove", moved, true);
++    view?.removeEventListener("blur", lose);
++  }
++  for (const type of RELEASES) doc.addEventListener(type, released, true);
++  doc.addEventListener("pointermove", moved, true);
++  doc.addEventListener("mousemove", moved, true);
++  view?.addEventListener("blur", lose);
++  return stop;
++}
++
++/** Ends the engine's own thumb drag on `input`: a disabled slider leaves drag mode. */
++function endThumbDrag(input: HTMLInputElement) {
++  if (input.disabled) return;
++  input.disabled = true;
++  input.disabled = false;
++}
