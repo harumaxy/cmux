@@ -6,6 +6,11 @@ import CmuxNextPages
 @testable import CmuxNextSidebar
 import Testing
 
+/// The Updated card's x is the host's native button and goes through the sidebar's one card-dismiss path
+/// (`.dismissUpdated`), as every bottom-left card's x does.
+@MainActor
+@Suite(.serialized)
+struct UpdatedCardDismissPathTests {
     /// Lawrence 2026-10-23: "i cant X this out anymore even when hovering on it". The x was the
     /// page's own button; WebKit shows no hover and eats the first click while another of the
     /// app's windows (a Chromium page's) has the key. The host's native x shows on the pointer's
