@@ -1,6 +1,31 @@
-/* How much of this Mac AutoCloud may use (LocalShareSlider.tsx). The track, fill, thumb and ends are
-   the reasoning slider's (composerControls.css .acpmux-effort-*); this sheet only seats it in the
-   Environment list and paints `split`'s Cloud part. */
+/* AutoCloud's share of this Mac: the slider and its whole percent, one look in Settings and the
+   chat's session info. The value keeps a fixed width so the thumb never shifts as it changes. */
+.local-share-slider {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--ds-space-2);
+}
+
+.local-share-slider .slider {
+  width: var(--page-size-160, 160px);
+  accent-color: var(--accent, var(--text));
+}
+
+.local-share-value {
+  min-width: 4ch;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.local-share-slider[data-disabled] .local-share-value {
+  color: var(--muted-text);
+}
+
+/* Session info and its looks (minimal, reasoning, split): the reasoning slider's track, seated
+   in the Environment list on the label column. */
+.acpmux-local-share-track { display: block; min-width: 0; }
 .acpmux-local-share {
   display: block;
   min-width: 0;
@@ -14,12 +39,11 @@
 .acpmux-local-share__body {
   padding: 0 var(--grid-gap) 8px calc(var(--grid-gap) * 2 + var(--grid-icon-box));
 }
-.acpmux-local-share[data-bare] .acpmux-local-share__body { padding-inline-start: var(--grid-gap); }
-.acpmux-local-share .acpmux-effort-track {
+.acpmux-local-share-track .acpmux-effort-track {
   margin-top: 0;
   animation: none;
 }
-.acpmux-local-share .acpmux-effort-ends { font-variant-numeric: tabular-nums; }
+.acpmux-local-share-track .acpmux-effort-ends { font-variant-numeric: tabular-nums; }
 
 /* Split: this Mac's part in the accent, Cloud's in the track's own tint, darker. */
 .acpmux-local-share__track[data-look="split"] { background: none; }
@@ -41,6 +65,6 @@
   outline-offset: 2px;
 }
 
-/* No plan: dull and still; the row's end names the setup a click opens. */
-.acpmux-local-share[data-locked] .acpmux-local-share__track { opacity: 0.45; }
-.acpmux-local-share[data-locked] .acpmux-effort-range { pointer-events: none; }
+/* Off or no plan: dull and still; the row's end (the call site's gate) names why. */
+.acpmux-local-share-track[data-disabled] .acpmux-local-share__track { opacity: 0.45; }
+.acpmux-local-share-track[data-disabled] .acpmux-effort-range { pointer-events: none; }

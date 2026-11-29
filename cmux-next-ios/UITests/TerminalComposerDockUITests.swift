@@ -14,7 +14,10 @@ final class TerminalComposerDockUITests: XCTestCase {
     func testDockFollowsClassicComposerRules() throws {
         let app = XCUIApplication()
         app.launchEnvironment["CMUX_MOBILE_MOCK_AUTH"] = "1"
-        app.launchArguments += ["-cmuxMobile.setupComplete", "YES", "-cmux-mobile-demo", "ws-terminal-idle"]
+        // The key row's own rules run with it kept over the keyboard: the shipped tuck (`both`,
+        // #61378) folds it away while the composer is in use, and TerminalComposerTuckUITests covers that.
+        app.launchArguments += ["-cmuxMobile.setupComplete", "YES", "-cmux-mobile-demo", "ws-terminal-idle",
+                                "-cmuxMobileComposerTuck", "chrome"]
         app.launch()
 
         let field = app.textViews["terminal.composer.field"]
@@ -23,10 +26,7 @@ final class TerminalComposerDockUITests: XCTestCase {
         let control = app.buttons["terminal.key.control"]
         XCTAssertTrue(field.waitForExistence(timeout: 20), "composer field\n\(app.debugDescription)")
 
-        // At rest, keyboard down: the key row is already there (classic), above the composer.
-        XCTAssertTrue(composeKey.exists && control.exists && keyboardKey.exists, "key row at rest\n\(app.debugDescription)")
-        XCTAssertLessThan(control.frame.maxY, field.frame.minY, "the key row sits above the composer")
-        XCTAssertEqual(keyboardKey.label, "Show Keyboard")
+        XCTAssertFalse(keyboardKey.exists, "the key row is hidden at rest")
         attach(app, "rest")
 
         // Return in the field starts a new line; it does not send.

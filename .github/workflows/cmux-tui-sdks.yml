@@ -228,7 +228,6 @@ on:
       - "schemas/settings/source/samples.json"
       - "schemas/window-registry/vectors.json"
       - "schemas/window-registry-store/vectors.json"
-      - ".github/actions/cargo-build-r2/**"
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
@@ -442,7 +441,6 @@ on:
       - "schemas/settings/source/samples.json"
       - "schemas/window-registry/vectors.json"
       - "schemas/window-registry-store/vectors.json"
-      - ".github/actions/cargo-build-r2/**"
   workflow_dispatch:
 
 concurrency:

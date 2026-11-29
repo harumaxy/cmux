@@ -13,7 +13,9 @@ import { SessionInfoPanel } from "../session-info/SessionInfo";
 import { CloudToggle } from "./CloudToggle";
 import { clicked, type HybridLook, type HybridView } from "./hybridModel";
 import type { SessionInfoCloudLook } from "./SessionInfoCloud";
-import { LocalShareSlider, type LocalShareLook } from "./LocalShareSlider";
+import { Button } from "../../../ui/Button";
+import { useT } from "../i18n";
+import { LocalShareRow, type LocalShareLook } from "./LocalShareSlider";
 
 type Props =
   | { stage: "info"; look: SessionInfoCloudLook; state: "off" | "on" | "waiting"; toggleLook?: HybridLook }
@@ -56,8 +58,14 @@ function Info({ look, state, toggleLook }: Extract<Props, { stage: "info" }>) {
 }
 
 function Auto({ slider, share = 40, locked = false }: Extract<Props, { stage: "auto" }>) {
+  const t = useT();
   const [value, setValue] = useState(share);
-  const lock = locked ? { onClick: () => undefined } : undefined;
+  // Without a plan the call site's useCloudGate disables the slider and names the setup.
+  const end = locked ? (
+    <Button size="sm" variant="ghost" className="acpmux-session-info-link acpmux-session-info-row__end">
+      {t("hybrid.blocked.no-plan")}
+    </Button>
+  ) : undefined;
   return (
     <div className="acpmux-shell" style={{ height: "100%" }}>
       <SessionInfoPanel width={300} placement="overlay">
@@ -72,7 +80,9 @@ function Auto({ slider, share = 40, locked = false }: Extract<Props, { stage: "a
           repository="demo/atlas"
           edits={{ additions: 42, deletions: 7 }}
           onOpenChanges={() => undefined}
-          inRemoteControl={<LocalShareSlider control={{ value, onCommit: setValue, locked: lock }} look={slider} />}
+          inRemoteControl={
+            <LocalShareRow value={value} onCommit={setValue} disabled={locked} look={slider} end={end} />
+          }
         />
       </SessionInfoPanel>
     </div>

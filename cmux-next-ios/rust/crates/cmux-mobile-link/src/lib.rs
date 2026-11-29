@@ -55,7 +55,6 @@ pub mod path_report;
 pub mod reconnect;
 pub mod relay_cache;
 pub mod relay_hold;
-pub mod relay_tail;
 pub mod reliable;
 pub mod route_literals;
 mod send_queue;
