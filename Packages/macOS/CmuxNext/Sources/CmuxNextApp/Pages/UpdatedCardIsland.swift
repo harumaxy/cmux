@@ -7,8 +7,9 @@ import CmuxNextUpdater
 
 /// The "cmux Updated!" card, native (Lawrence 2026-12: no React in small things like popovers and
 /// toasts). Two lines on the host's native glass (``SidebarUpdatedCardHost/glass``, the composer's material and
-/// corner; this view paints none, ``paintsOwnGlass``): "Updated to Nightly" (a click copies the version) with What's New, and the top change
-/// ("Fixed: …"). The host draws the x on the title line (``titleLineMid``), the frost while the card
+/// corner; this view paints none, ``paintsOwnGlass``): "Updated to Nightly" (a click copies the version) alone on
+/// its line (Lawrence 2026-11-07: the title was cut to fit What's New beside it; What's New leads the
+/// popover), and the top change ("Fixed: …") of every build the update spans. The host draws the x on the title line (``titleLineMid``), the frost while the card
 /// stands over rows, and runs the drag this view reports (``onDrag``). Leo's look churn came from the
 /// page's CSS glass beside the native glass; now both are the same view.
 @MainActor
@@ -24,6 +25,8 @@ final class UpdatedCardIsland: SidebarSurfaceIsland {
         set { card.onDrag = newValue }
     }
     private var task: Task<Void, Never>?
+    private let span = UpdateSpanNotes()
+    private var highlights: UpdateHighlights?
     private var reportedHeight: CGFloat = 0
 
     var contentHeight: CGFloat { card.text == nil ? 0 : card.fittingHeight }
@@ -33,19 +36,22 @@ final class UpdatedCardIsland: SidebarSurfaceIsland {
 
     init(services: AppServices?) {
         self.services = services
-        card.onWhatsNew = { [weak self] in
-            _ = self?.services?.updater.openWhatsNewForLastUpdate()
-            self?.onAction?()
-        }
         card.onResize = { [weak self] in self?.reportIfChanged() }
         // task-owner: the island's; cancelled in close().
         task = Task { @MainActor [weak self] in
             for await highlights in ObservationStream({ [weak self] in self?.services?.updater.surfaceHighlights(updated: true) }) {
                 guard let self else { return }
-                card.text = highlights.map { UpdatedCardText($0, background: services?.environment.relaunchBehind != nil) }
-                reportIfChanged(force: true)
+                self.highlights = highlights
+                render()
+                if let highlights { span.load(highlights.changelog, from: services?.updater.changelogNotes) { [weak self] in self?.render() } }
             }
         }
+    }
+
+    private func render() {
+        let notes = span.notes
+        card.text = highlights.map { UpdatedCardText($0, background: services?.environment.relaunchBehind != nil, span: notes) }
+        reportIfChanged(force: true)
     }
 
     private func reportIfChanged(force: Bool = false) {
@@ -55,7 +61,10 @@ final class UpdatedCardIsland: SidebarSurfaceIsland {
         onHeightChange?()
     }
 
-    func close() { task?.cancel() }
+    func close() {
+        task?.cancel()
+        span.cancel()
+    }
     func setPlace(_ place: SidebarCardPlace) { card.place = place }
 }
 
@@ -63,11 +72,9 @@ final class UpdatedCardIsland: SidebarSurfaceIsland {
 @MainActor
 final class UpdatedCardView: NSView {
     private let headline = ThemedLabel(font: Typography.cardTitle)
-    private let whatsNew = UpdatedCardLink()
     private let area = ThemedLabel(font: Typography.cardBody)
     private let line = ThemedLabel(font: Typography.cardBody)
     private var copiedUntil: Task<Void, Never>?
-    var onWhatsNew: (() -> Void)?
     var onResize: (() -> Void)?
     var onDrag: ((SidebarCardDrag) -> Void)?
     var place = SidebarCardPlace(anchor: .bottom, above: 0, below: 0)
@@ -86,8 +93,7 @@ final class UpdatedCardView: NSView {
         area.ink = .primary
         line.ink = .secondary
         [headline, area, line].forEach { $0.setAccessibilityElement(true) }
-        whatsNew.onPress = { [weak self] in self?.onWhatsNew?() }
-        [headline, whatsNew, area, line].forEach(addSubview)
+        [headline, area, line].forEach(addSubview)
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
     }
@@ -104,7 +110,6 @@ final class UpdatedCardView: NSView {
         headline.stringValue = copied ? "\(text.headline) · \(text.copied)" : text.headline
         headline.setAccessibilityLabel(text.headline)
         headline.setAccessibilityHelp(text.copyVersion)
-        whatsNew.text = text.whatsNew
         area.stringValue = text.area ?? ""
         area.isHidden = text.area == nil
         line.stringValue = text.line
@@ -120,12 +125,12 @@ final class UpdatedCardView: NSView {
     /// Padding, the headline row, the gap, the change line, padding.
     var fittingHeight: CGFloat {
         let m = Self.metrics, h = lineHeight
-        return ceil(2 * m.paddingY + max(h.title, UpdatedCardLink.height) + m.gap + h.body)
+        return ceil(2 * m.paddingY + h.title + m.gap + h.body)
     }
 
     /// The headline row's middle from the card's top: the host centers its x there.
     var titleLineMid: CGFloat {
-        text == nil ? 0 : Self.metrics.paddingY + max(lineHeight.title, UpdatedCardLink.height) / 2
+        text == nil ? 0 : Self.metrics.paddingY + lineHeight.title / 2
     }
 
     /// The room the host's x takes at the headline row's end.
@@ -137,14 +142,8 @@ final class UpdatedCardView: NSView {
         headline.font = Typography.cardTitle
         area.font = Typography.cardBody
         line.font = Typography.cardBody
-        let rowHeight = max(h.title, UpdatedCardLink.height)
-        let linkWidth = whatsNew.fittingWidth
-        let right = b.width - m.paddingX - closeRoom
-        whatsNew.frame = NSRect(x: max(m.paddingX, right - linkWidth), y: m.paddingY + (rowHeight - UpdatedCardLink.height) / 2,
-                                width: linkWidth, height: UpdatedCardLink.height)
-        headline.frame = NSRect(x: m.paddingX, y: m.paddingY + (rowHeight - h.title) / 2,
-                                width: max(0, whatsNew.frame.minX - Metrics.space1 - m.paddingX), height: h.title)
-        let y = m.paddingY + rowHeight + m.gap
+        headline.frame = NSRect(x: m.paddingX, y: m.paddingY, width: max(0, b.width - 2 * m.paddingX - closeRoom), height: h.title)
+        let y = m.paddingY + h.title + m.gap
         var x = m.paddingX
         if !area.isHidden {
             let w = min(ceil(area.naturalSize.width), max(0, b.width - 2 * m.paddingX))
@@ -157,9 +156,8 @@ final class UpdatedCardView: NSView {
     // MARK: Click to copy, drag to move
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        guard let hit = super.hitTest(point) else { return nil }
-        // The labels draw; the card takes their clicks (copy, drag). The link keeps its own.
-        return hit.isDescendant(of: whatsNew) ? hit : self
+        // The labels draw; the card takes their clicks (copy, drag).
+        super.hitTest(point) == nil ? nil : self
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -277,4 +275,37 @@ final class UpdatedCardLink: ClickableButton {
         super.mouseDown(with: event)
         hover.state.pressed = false
     }
+}
+
+/// The verified notes of every build an update spans (the index kept on disk first, then the
+/// network's), newest first, for the card's change line and the popover's list: skipped nightlies
+/// included, as the React card's `SpanNotes` read them.
+@MainActor
+final class UpdateSpanNotes {
+    private var key = ""
+    private var task: Task<Void, Never>?
+    private(set) var notes: [ReleaseNotes] = []
+
+    /// Loads `changelog`'s builds once per span; `onLoad` runs when notes arrive.
+    func load(_ changelog: UpdateHighlights.Changelog, from store: ReleaseNotesStore?, onLoad: @escaping @MainActor () -> Void) {
+        let key = "\(changelog.from)..\(changelog.to)"
+        guard key != self.key, let store else { return }
+        self.key = key
+        notes = []
+        task?.cancel()
+        // task-owner: this loader's; replaced by the next span, cancelled with its island.
+        task = Task { @MainActor [weak self] in
+            var index = await store.cachedIndex()
+            if index.isEmpty { index = await store.index() }
+            var notes: [ReleaseNotes] = []
+            for build in UpdatedCardText.spanBuilds(in: index, of: changelog) {
+                if let one = await store.notes(for: build) { notes.append(one) }
+            }
+            guard let self, !Task.isCancelled, self.key == key, !notes.isEmpty else { return }
+            self.notes = notes
+            onLoad()
+        }
+    }
+
+    func cancel() { task?.cancel() }
 }

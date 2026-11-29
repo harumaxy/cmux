@@ -67,6 +67,31 @@ struct UpdatedCardNativeTests {
         #expect(host.frosts(preview: 0), "a native card keeps the host's glass at rest")
     }
 
+    /// The change line names the update's top change from the notes of the builds it spans (skipped
+    /// nightlies too), as the React card did, not "What's new in this build".
+    @Test func theSpansNotesLeadTheChangeLine() {
+        let changelog = UpdateHighlights.Changelog(from: "1.0.0-nightly.100", to: "1.0.0-nightly.200")
+        let index = [ReleaseNotesIndexEntry(build: "300", shortVersion: "1.0.0-nightly.300", date: "", highlights: 0),
+                     ReleaseNotesIndexEntry(build: "150", shortVersion: "1.0.0-nightly.150", date: "", highlights: 0),
+                     ReleaseNotesIndexEntry(build: "200", shortVersion: "1.0.0-nightly.200", date: "", highlights: 0),
+                     ReleaseNotesIndexEntry(build: "100", shortVersion: "1.0.0-nightly.100", date: "", highlights: 0)]
+        #expect(UpdatedCardText.spanBuilds(in: index, of: changelog) == ["200", "150"])
+        let notes = ReleaseNotes(version: 1, build: "200", shortVersion: "1.0.0-nightly.200", date: "", highlights: [],
+                                 changes: [], summary: [.init(group: "fixed", title: "A Finder drop keeps its paths")])
+        let text = UpdatedCardText(Self.highlights(), background: false, span: [notes])
+        #expect(text.line == "A Finder drop keeps its paths")
+        #expect(text.area?.contains("Fixed") == true)
+    }
+
+    /// The title has its line to itself (What's New leads the popover): "Updated to 1.2.3" is not cut.
+    @Test func theTitleHasItsLineToItself() {
+        let view = UpdatedCardView(frame: NSRect(x: 0, y: 0, width: 214, height: 60))
+        view.text = UpdatedCardText(Self.highlights(), background: false)
+        view.layout()
+        let labels = view.subviews.compactMap { $0 as? ThemedLabel }
+        #expect(labels.first.map { $0.frame.maxX > view.bounds.width * 0.7 } == true)
+    }
+
     @Test func aDropPastHalfTheRoomMovesTheCardToTheOtherEnd() {
         let rest = SidebarCardPlace(anchor: .bottom, above: 400, below: 0)
         #expect(UpdatedCardView.drop(offset: CGPoint(x: 0, y: -100), place: rest) == .bottom)

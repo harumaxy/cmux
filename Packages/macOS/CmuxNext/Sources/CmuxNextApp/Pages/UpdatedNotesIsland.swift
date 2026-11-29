@@ -17,6 +17,8 @@ final class UpdatedNotesIsland: SidebarSurfaceIsland {
     var onAction: (() -> Void)?
     var onDismiss: (() -> Void)?
     private var task: Task<Void, Never>?
+    private let span = UpdateSpanNotes()
+    private var highlights: UpdateHighlights?
 
     var contentWidth: CGFloat { 340 }
     var contentHeight: CGFloat { notes.text == nil ? 0 : notes.fittingHeight(width: contentWidth) }
@@ -39,13 +41,23 @@ final class UpdatedNotesIsland: SidebarSurfaceIsland {
         task = Task { @MainActor [weak self] in
             for await highlights in ObservationStream({ [weak self] in self?.services?.updater.surfaceHighlights(updated: true) }) {
                 guard let self else { return }
-                notes.text = highlights.map { UpdatedCardText($0, background: services?.environment.relaunchBehind != nil) }
-                onHeightChange?()
+                self.highlights = highlights
+                render()
+                if let highlights { span.load(highlights.changelog, from: services?.updater.changelogNotes) { [weak self] in self?.render() } }
             }
         }
     }
 
-    func close() { task?.cancel() }
+    private func render() {
+        let notes = span.notes
+        self.notes.text = highlights.map { UpdatedCardText($0, background: services?.environment.relaunchBehind != nil, span: notes) }
+        onHeightChange?()
+    }
+
+    func close() {
+        task?.cancel()
+        span.cancel()
+    }
 }
 
 /// The popover's rows, top down. Flipped.
