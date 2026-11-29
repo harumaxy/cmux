@@ -67,14 +67,21 @@ enum BrowserSystemCaptureStatus: Equatable, Sendable {
         // task-owner: one wait on macOS's own camera/microphone alert; the page's request waits on it, nothing to cancel
         Task {
             for capture in captures {
-                switch access.status(capture) {
-                case .granted: continue
-                case .notDetermined: if await access.requestDevice(capture) { continue }
-                case .denied: break
-                }
-                Self(access: access).tell(capture, pending: prompts(), notify: notify)
+                let on = await Self.isOn(capture, access: access)
+                if !on { Self(access: access).tell(capture, pending: prompts(), notify: notify) }
             }
             proceed()
+        }
+    }
+
+    /// True when macOS lets cmux use `capture`, asking macOS first when it has not asked yet. Kept
+    /// out of `prepareDevices`'s task: swift-frontend 6.3.3's SendNonSendable pass aborted
+    /// (signal 6) on the inline switch with break and continue inside that task.
+    private static func isOn(_ capture: BrowserSystemCapture, access: any BrowserSystemCaptureAccess) async -> Bool {
+        switch access.status(capture) {
+        case .granted: true
+        case .notDetermined: await access.requestDevice(capture)
+        case .denied: false
         }
     }
 
