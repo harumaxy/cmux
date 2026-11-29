@@ -92,15 +92,17 @@ mod linux {
         let _ = serve_one(&mut conn, handle);
     }
 
-    /// How long the first exec or file call waits for the guest's local mounts.
+    /// How long the first exec or file call waits for the guest's early boot.
     const LOCAL_FS_WAIT: Duration = Duration::from_secs(10);
     static LOCAL_FS_READY: AtomicBool = AtomicBool::new(false);
 
-    /// Wait (once per boot, at most [`LOCAL_FS_WAIT`]) until systemd has mounted the guest's
-    /// local filesystems. This agent answers its ping early in boot, so a create returns and the
-    /// first exec or write can land before systemd mounts tmpfs on `/tmp`: a file written there
-    /// first is then hidden under the mount (docs/findings/2026-11-29-sandbox-same-harness-bench.md
-    /// in cmuxterm-hq). The unit's `After=local-fs.target` covers the image cmux builds, not every
+    /// Wait (once per boot, at most [`LOCAL_FS_WAIT`]) until systemd reaches `sysinit.target`.
+    /// This agent answers its ping early in boot, so a create returns and the first exec or write
+    /// can land before boot is done with `/tmp`. Two steps lose that write: tmpfs mounted over
+    /// `/tmp` hides it (`local-fs.target`), and `systemd-tmpfiles-setup.service`, which runs after
+    /// local-fs, empties `/tmp` (`D /tmp` in tmpfiles.d's `tmp.conf`, applied with `--remove`).
+    /// `sysinit.target` is ordered after both (docs/findings/2026-11-29-sandbox-same-harness-bench.md
+    /// in cmuxterm-hq). The unit's `After=local-fs.target` covers the mount only, and not on every
     /// image a host runs, so the agent checks for itself. Ping and set-clock do not wait: a boot's
     /// time to agent stays what it was. No systemd (no `/run/systemd/system`): nothing to wait on.
     fn wait_local_fs() {
@@ -111,7 +113,7 @@ mod linux {
             let end = Instant::now() + LOCAL_FS_WAIT;
             loop {
                 let state = Command::new("systemctl")
-                    .args(["show", "--property=ActiveState", "--value", "local-fs.target"])
+                    .args(["show", "--property=ActiveState", "--value", "sysinit.target"])
                     .stdout(Stdio::piped())
                     .stderr(Stdio::null())
                     .output();
@@ -125,7 +127,7 @@ mod linux {
                 }
                 if Instant::now() >= end {
                     eprintln!(
-                        "cmux-vmd-guest: local-fs.target still {state:?} after {LOCAL_FS_WAIT:?}"
+                        "cmux-vmd-guest: sysinit.target still {state:?} after {LOCAL_FS_WAIT:?}"
                     );
                     break;
                 }

@@ -1,5 +1,5 @@
 diff --git a/cmux-tui/crates/cmux-vmd/src/bin/cmux-vmd-guest.rs b/cmux-tui/crates/cmux-vmd/src/bin/cmux-vmd-guest.rs
-index 03943ce854f2..f5b4653d5d93 100644
+index 03943ce854f2..9d0804e6cb22 100644
 --- a/cmux-tui/crates/cmux-vmd/src/bin/cmux-vmd-guest.rs
 +++ b/cmux-tui/crates/cmux-vmd/src/bin/cmux-vmd-guest.rs
 @@ -1,5 +1,6 @@
@@ -26,7 +26,7 @@ index 03943ce854f2..f5b4653d5d93 100644
  
      pub fn run() -> io::Result<()> {
          apply_cmdline_network();
-@@ -87,47 +89,116 @@ mod linux {
+@@ -87,47 +89,118 @@ mod linux {
      }
  
      fn serve(mut conn: File) {
@@ -38,15 +38,17 @@ index 03943ce854f2..f5b4653d5d93 100644
 +        let _ = serve_one(&mut conn, handle);
 +    }
 +
-+    /// How long the first exec or file call waits for the guest's local mounts.
++    /// How long the first exec or file call waits for the guest's early boot.
 +    const LOCAL_FS_WAIT: Duration = Duration::from_secs(10);
 +    static LOCAL_FS_READY: AtomicBool = AtomicBool::new(false);
 +
-+    /// Wait (once per boot, at most [`LOCAL_FS_WAIT`]) until systemd has mounted the guest's
-+    /// local filesystems. This agent answers its ping early in boot, so a create returns and the
-+    /// first exec or write can land before systemd mounts tmpfs on `/tmp`: a file written there
-+    /// first is then hidden under the mount (docs/findings/2026-11-29-sandbox-same-harness-bench.md
-+    /// in cmuxterm-hq). The unit's `After=local-fs.target` covers the image cmux builds, not every
++    /// Wait (once per boot, at most [`LOCAL_FS_WAIT`]) until systemd reaches `sysinit.target`.
++    /// This agent answers its ping early in boot, so a create returns and the first exec or write
++    /// can land before boot is done with `/tmp`. Two steps lose that write: tmpfs mounted over
++    /// `/tmp` hides it (`local-fs.target`), and `systemd-tmpfiles-setup.service`, which runs after
++    /// local-fs, empties `/tmp` (`D /tmp` in tmpfiles.d's `tmp.conf`, applied with `--remove`).
++    /// `sysinit.target` is ordered after both (docs/findings/2026-11-29-sandbox-same-harness-bench.md
++    /// in cmuxterm-hq). The unit's `After=local-fs.target` covers the mount only, and not on every
 +    /// image a host runs, so the agent checks for itself. Ping and set-clock do not wait: a boot's
 +    /// time to agent stays what it was. No systemd (no `/run/systemd/system`): nothing to wait on.
 +    fn wait_local_fs() {
@@ -57,7 +59,7 @@ index 03943ce854f2..f5b4653d5d93 100644
 +            let end = Instant::now() + LOCAL_FS_WAIT;
 +            loop {
 +                let state = Command::new("systemctl")
-+                    .args(["show", "--property=ActiveState", "--value", "local-fs.target"])
++                    .args(["show", "--property=ActiveState", "--value", "sysinit.target"])
 +                    .stdout(Stdio::piped())
 +                    .stderr(Stdio::null())
 +                    .output();
@@ -71,7 +73,7 @@ index 03943ce854f2..f5b4653d5d93 100644
 +                }
 +                if Instant::now() >= end {
 +                    eprintln!(
-+                        "cmux-vmd-guest: local-fs.target still {state:?} after {LOCAL_FS_WAIT:?}"
++                        "cmux-vmd-guest: sysinit.target still {state:?} after {LOCAL_FS_WAIT:?}"
 +                    );
 +                    break;
 +                }
@@ -169,7 +171,7 @@ index 03943ce854f2..f5b4653d5d93 100644
      /// Steps `CLOCK_REALTIME` to `unix_ns`. A step, not a slew: the restored guest is behind by
      /// the whole time it was saved, and the step is what fires every `TFD_TIMER_CANCEL_ON_SET`
      /// waiter (cmux-host's clock-set wake). Returns how far the clock moved.
-@@ -185,11 +256,8 @@ mod linux {
+@@ -185,11 +258,8 @@ mod linux {
          cwd: Option<String>,
          stdin: String,
          timeout_ms: u64,
@@ -183,7 +185,7 @@ index 03943ce854f2..f5b4653d5d93 100644
          let mut cmd = Command::new(&program);
          cmd.args(&args)
              .envs(env)
-@@ -202,7 +270,7 @@ mod linux {
+@@ -202,7 +272,7 @@ mod linux {
          }
          let mut child = match cmd.spawn() {
              Ok(c) => c,
@@ -192,7 +194,7 @@ index 03943ce854f2..f5b4653d5d93 100644
          };
          let pid = child.id();
          let (stdin_pipe, stdout_pipe, stderr_pipe) =
-@@ -244,12 +312,8 @@ mod linux {
+@@ -244,12 +314,8 @@ mod linux {
              }
          });
          match status {
@@ -208,7 +210,7 @@ index 03943ce854f2..f5b4653d5d93 100644
      }
  
 diff --git a/cmux-tui/crates/cmux-vmd/src/bin/cmux-vmd.rs b/cmux-tui/crates/cmux-vmd/src/bin/cmux-vmd.rs
-index 4a5f250e2a32..5ef46cf87619 100644
+index b2e80dd8b310..547a9b6f5cba 100644
 --- a/cmux-tui/crates/cmux-vmd/src/bin/cmux-vmd.rs
 +++ b/cmux-tui/crates/cmux-vmd/src/bin/cmux-vmd.rs
 @@ -3,7 +3,7 @@
@@ -217,10 +219,10 @@ index 4a5f250e2a32..5ef46cf87619 100644
  //!          [--root /var/lib/cmux-vmd] [--firecracker /usr/local/bin/firecracker] \
 -//!          [--image default] [--vcpus 2] [--mem-mib 1024] [--dns 1.1.1.1] [--warm-slots 8] [--max-mem-mib N] [--idle-pause-seconds N] [--no-ipv6] [--pause-to-disk] [--no-evict-paused]
 +//!          [--image default] [--vcpus 2] [--mem-mib 1024] [--dns 1.1.1.1] [--warm-slots 8] [--max-mem-mib N] [--idle-pause-seconds N] [--no-ipv6] [--pause-to-disk] [--no-evict-paused] [--raw-guest-io]
+ //! cmux-vmd fleet fill|place VxG [--host NAME=ORIGIN]... [--registry PATH] ...   (see cmux_vmd::fleet)
  //! ```
  
- use std::path::PathBuf;
-@@ -32,9 +32,14 @@ async fn main() -> Result<()> {
+@@ -38,9 +38,14 @@ async fn main() -> Result<()> {
              cfg.evict_paused = false;
              continue;
          }
@@ -231,16 +233,16 @@ index 4a5f250e2a32..5ef46cf87619 100644
 +        }
          if flag == "-h" || flag == "--help" {
              println!(
--                "usage: cmux-vmd --listen ADDR --token-file PATH [--root DIR] [--firecracker PATH] [--image NAME] [--vcpus N] [--mem-mib N] [--dns IP] [--warm-slots N] [--max-mem-mib N] [--idle-pause-seconds N] [--no-ipv6] [--pause-to-disk] [--no-evict-paused]"
-+                "usage: cmux-vmd --listen ADDR --token-file PATH [--root DIR] [--firecracker PATH] [--image NAME] [--vcpus N] [--mem-mib N] [--dns IP] [--warm-slots N] [--max-mem-mib N] [--idle-pause-seconds N] [--no-ipv6] [--pause-to-disk] [--no-evict-paused] [--raw-guest-io]"
+-                "usage: cmux-vmd --listen ADDR --token-file PATH [--root DIR] [--firecracker PATH] [--image NAME] [--vcpus N] [--mem-mib N] [--dns IP] [--warm-slots N] [--max-mem-mib N] [--idle-pause-seconds N] [--no-ipv6] [--pause-to-disk] [--no-evict-paused] [--credproxy-rules PATH] [--credproxy-port N]\n       cmux-vmd fleet fill|place VxG ... (cmux-vmd fleet --help)"
++                "usage: cmux-vmd --listen ADDR --token-file PATH [--root DIR] [--firecracker PATH] [--image NAME] [--vcpus N] [--mem-mib N] [--dns IP] [--warm-slots N] [--max-mem-mib N] [--idle-pause-seconds N] [--no-ipv6] [--pause-to-disk] [--no-evict-paused] [--credproxy-rules PATH] [--credproxy-port N] [--raw-guest-io]\n       cmux-vmd fleet fill|place VxG ... (cmux-vmd fleet --help)"
              );
              return Ok(());
          }
 diff --git a/cmux-tui/crates/cmux-vmd/src/host.rs b/cmux-tui/crates/cmux-vmd/src/host.rs
-index c9111df6e305..643ff732b23b 100644
+index b20b0bdeec58..fa4487f735c4 100644
 --- a/cmux-tui/crates/cmux-vmd/src/host.rs
 +++ b/cmux-tui/crates/cmux-vmd/src/host.rs
-@@ -102,6 +102,11 @@ pub struct Config {
+@@ -104,6 +104,11 @@ pub struct Config {
      /// Only a caller that drives the guest through this API should opt in: work the guest starts
      /// on its own (a background build, a model stream it holds) does not count as activity.
      pub idle_pause_seconds: u64,
@@ -252,7 +254,7 @@ index c9111df6e305..643ff732b23b 100644
  }
  
  impl Default for Config {
-@@ -120,6 +125,7 @@ impl Default for Config {
+@@ -122,6 +127,7 @@ impl Default for Config {
              pause_to_disk: false,
              evict_paused: true,
              idle_pause_seconds: 0,
@@ -260,15 +262,15 @@ index c9111df6e305..643ff732b23b 100644
          }
      }
  }
-@@ -709,6 +715,7 @@ impl Host {
+@@ -669,6 +675,7 @@ impl Host {
              "disk_free_bytes": disk_free_bytes(&self.cfg.root),
              "pause_to_disk": self.cfg.pause_to_disk,
              "evict_paused": self.cfg.evict_paused,
 +            "raw_guest_io": self.cfg.raw_guest_io,
+             "draining": self.draining(),
          })
      }
- 
-@@ -1301,13 +1308,28 @@ impl Host {
+@@ -1263,13 +1270,28 @@ impl Host {
          req: GuestRequest,
          timeout: Duration,
      ) -> Result<GuestResponse> {
@@ -301,7 +303,7 @@ index c9111df6e305..643ff732b23b 100644
      /// Count a guest call in flight and resume the machine first if it is paused (resume on
      /// demand: a paused machine answers its next exec instead of refusing it). Taken under the
      /// machine lock, so an idle pause cannot land between the resume and the call.
-@@ -1402,17 +1424,16 @@ impl Host {
+@@ -1364,17 +1386,16 @@ impl Host {
      }
  
      pub async fn read_file(&self, id: &str, path: &str) -> Result<Vec<u8>> {
@@ -329,7 +331,7 @@ index c9111df6e305..643ff732b23b 100644
          }
      }
  
-@@ -1423,8 +1444,22 @@ impl Host {
+@@ -1385,8 +1406,22 @@ impl Host {
          data: &[u8],
          mode: Option<u32>,
      ) -> Result<()> {
@@ -353,7 +355,7 @@ index c9111df6e305..643ff732b23b 100644
              GuestResponse::Ok => Ok(()),
              other => Err(anyhow!("unexpected guest reply {other:?}").into()),
          }
-@@ -1444,18 +1479,31 @@ impl Host {
+@@ -1406,18 +1441,31 @@ impl Host {
              cwd: req.cwd,
              stdin: req.stdin,
              timeout_ms: req.timeout_ms,
@@ -388,7 +390,7 @@ index c9111df6e305..643ff732b23b 100644
  fn tail(path: &Path, max: usize) -> String {
      let b = std::fs::read(path).unwrap_or_default();
      String::from_utf8_lossy(b.get(b.len().saturating_sub(max)..).unwrap_or_default()).into_owned()
-@@ -1868,3 +1916,214 @@ mod tests {
+@@ -1818,3 +1866,214 @@ mod tests {
          assert!(valid_name(&new_id("vm")));
      }
  }

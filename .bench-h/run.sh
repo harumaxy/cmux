@@ -66,8 +66,8 @@ arm() { # LABEL VARIANT [FLAGS]
   wait "$pid" || true
   tail -5 "$W/daemon-$label.log"
 }
-arm base base
 arm new-flag-off new
+arm base base
 arm new-raw new --raw-guest-io
 echo "== JSON"
 for l in base new-flag-off new-raw; do jq -c '{label, summary, tmp_survives, errors: (.errors|length), first_errors: .errors[:3]}' "$W/$l.json" || true; done
