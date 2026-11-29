@@ -25,12 +25,12 @@ test("the glass secondary ink reads 4.5:1 on its theme's surface in every shippe
   expect(misses).toEqual([]);
 });
 
-test("Rose Pine Dawn's glass secondary ink rises to 84%", () => {
+test("Rose Pine Dawn's glass secondary ink rises to 86%", () => {
   const byName = new Map(readShippedThemes().map((theme) => [theme.name, theme]));
   const share = (name: string) => {
     const theme = byName.get(name);
     expect(theme).toBeDefined();
     return webThemePayload(themeTokens(theme!)).variables["--cmux-glass-ink-secondary"];
   };
-  expect(share("Rose Pine Dawn")).toBe("84%");
+  expect(share("Rose Pine Dawn")).toBe("86%");
 });

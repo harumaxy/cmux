@@ -686,7 +686,7 @@ fn unknown_and_bad_requests() {
 }
 
 /// The glass secondary ink keeps 68% where the text reads 4.5:1 at it, and rises in 2% steps for a
-/// soft-text theme: Rose Pine Dawn's #575279 on #fffaf3 (~7:1) read 3.3:1 at 68% and fits at 84%.
+/// soft-text theme: #575279 text on #fffaf3 (~7:1, as Rose Pine Dawn) reads 3.3:1 at 68% and fits at 84%.
 #[test]
 fn the_glass_secondary_ink_is_fitted_per_theme() {
     let dark = tokens(0x1E1E1E, 0x252526, 0xD4D4D4, 0x9D9D9D, (0x000000, 0.3), true);

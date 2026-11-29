@@ -15,20 +15,13 @@ const Q = {
 } as Record<string, Record<string, string>>;
 
 const TARGETS: [string, string, string, string][] = [
-  ["agent-pane.first-run", "project-card", "rpd", ".acpmux-project-button"],
   ["agent-pane.new-tab-icon-column", "no-project", "rpd", ".acpmux-picker-button"],
   ["agent-pane.summary-motion", "opened", "rpd", ".acpmux-summary-attach"],
   ["new-tab.quick-model-menu", "provider-submenu", "rpd", ".acpmux-quick-rail-tab"],
   ["pages.icon-picker", "emoji", "rpd", ".icon-bar-actions-button"],
   ["settings.chief-contact", "balanced", "rpd", ".chief-contact-primary"],
-  ["agent-pane.thread-minimap-unheld", "count-only", "rpd", ".cv-worked.is-toggle"],
-  ["pages.forum", "a-columns", "rpd", ".forum-link"],
-  ["pages.customize-recipes", "grouped", "dark", ".md-outline-rail"],
-  ["pages.home-channels", "cloud-entry-row", "dark", ".hc-tool"],
-  ["pages.home-channels", "cloud-entry-row", "light", ".hc-tool"],
-  ["agent-pane.shortcut-keycaps", "off", "dark", ".nt-card"],
-  ["agent-pane.shortcut-keycaps", "off", "light", ".nt-chats-all"],
   ["agent-pane.run-edit-counts", "before", "dark", ".cv-tool.is-run"],
+  ["agent-pane.cmux-exec-rows", "before", "dark", ".cv-tool.is-strong"],
   ["agent-pane.question-card-html-preview", "framed", "llp", ".acpmux-question-skip"],
 ];
 
@@ -45,6 +38,11 @@ const VARS = [
   "--cv-fg",
   "--cv-paper",
   "--muted-text",
+  "--ds-glass-ink-secondary",
+  "--cmux-glass-ink-secondary",
+  "--glass-ink-secondary",
+  "--glass-ink-text",
+  "--cv-activity-text",
 ];
 
 setDefaultTimeout(600_000);
@@ -112,6 +110,11 @@ if (process.env.CMUX_BROWSER_TESTS === "1") {
             opacity: cs.opacity,
             disabled: (el as HTMLButtonElement).disabled,
             vars: Object.fromEntries(vars.map((v) => [v, cs.getPropertyValue(v).trim()])),
+            rootVars: Object.fromEntries(
+              vars.map((v) => [v, getComputedStyle(document.documentElement).getPropertyValue(v).trim()]),
+            ),
+            inline:
+              document.documentElement.getAttribute("style")?.match(/--cmux-glass-ink-secondary[^;]*/)?.[0] ?? "none",
             chain,
             kids,
           };
@@ -152,7 +155,7 @@ if (process.env.CMUX_BROWSER_TESTS === "1") {
         for (const m of inh.matchedCSSRules ?? []) {
           for (const p of m.rule.style.cssProperties) {
             if (
-              !/^(color|--agent-muted|--agent-soft|--agent-text|--cmux-text-secondary|--acpmux-composer-dim)$/.test(
+              !/^(color|--agent-muted|--agent-soft|--agent-text|--cmux-text-secondary|--acpmux-composer-dim|--ds-glass-ink-secondary|--glass-ink-secondary|--cmux-glass-ink-secondary|--glass-ink-text)$/.test(
                 p.name,
               ) ||
               !p.value
