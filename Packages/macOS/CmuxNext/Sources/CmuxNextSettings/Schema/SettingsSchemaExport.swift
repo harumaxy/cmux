@@ -188,7 +188,6 @@ public struct SettingsSchemaExport {
         case .days: "days"
         case .count: "count"
         case .fraction: "fraction"
-        case .percent: "percent"
         }
         return ["min": number.range.lowerBound, "max": number.range.upperBound, "step": number.step,
                 "unit": unit, "placeholder": number.placeholder]

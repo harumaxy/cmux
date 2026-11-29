@@ -1,14 +1,14 @@
 // This Mac's share (Leo, 2026-11-29: "minimum 1%, maximum 99%"): the slider clamps what it draws,
-// reports only a release that changed the value, and while gated never moves; session info's row
-// shows the call site's gate in place of the percent.
+// reports only a release that changed the value, and without a plan never moves and hands its
+// click to the plan's setup.
 import { afterEach, expect, test } from "bun:test";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { JSDOM } from "jsdom";
 import { UiProvider } from "../../../ui/UiProvider";
 import { settleReact } from "../../../../test/support/domTeardown";
-import { LocalShareRow, LocalShareSlider } from "./LocalShareSlider";
-import { clampShare } from "./localShare";
+import { LocalShareSlider } from "./LocalShareSlider";
+import { localShareShown } from "./localShareModel";
 
 let dom: JSDOM | undefined;
 let root: Root | undefined;
@@ -84,27 +84,15 @@ const keyUp = (input: HTMLInputElement) =>
   });
 
 test("the shown share stays a whole number from 1 to 99", () => {
-  expect(clampShare(0)).toBe(1);
-  expect(clampShare(100)).toBe(99);
-  expect(clampShare(42.6)).toBe(43);
-  expect(clampShare(Number.NaN)).toBe(50);
+  expect(localShareShown(0)).toBe(1);
+  expect(localShareShown(100)).toBe(99);
+  expect(localShareShown(42.6)).toBe(43);
+  expect(localShareShown(Number.NaN)).toBe(1);
 });
-
-for (const look of [undefined, "minimal", "reasoning", "split"] as const)
-  test(`a release reports the new share once (${look ?? "settings"} look)`, async () => {
-    const commits: number[] = [];
-    const container = await draw(
-      <LocalShareSlider value={40} onCommit={(v) => commits.push(v)} look={look} label="Share" />,
-    );
-    const input = container.querySelector<HTMLInputElement>('input[type="range"]')!;
-    await slide(input, 70);
-    await keyUp(input);
-    expect(commits).toEqual([70]);
-  });
 
 test("a release reports the new share once, and an unchanged one reports nothing", async () => {
   const commits: number[] = [];
-  const container = await draw(<LocalShareRow value={40} onCommit={(v) => commits.push(v)} />);
+  const container = await draw(<LocalShareSlider control={{ value: 40, onCommit: (v) => commits.push(v) }} />);
   const input = container.querySelector<HTMLInputElement>('input[type="range"]')!;
   expect(input.min).toBe("1");
   expect(input.max).toBe("99");
@@ -116,23 +104,14 @@ test("a release reports the new share once, and an unchanged one reports nothing
   expect(commits).toEqual([55]);
 });
 
-test("while gated the slider is still and the row's end is the call site's gate", async () => {
+test("without a plan the slider is still and its button opens the setup", async () => {
   let setup = 0;
   const container = await draw(
-    <LocalShareRow
-      value={40}
-      onCommit={() => undefined}
-      disabled
-      end={
-        <button type="button" onClick={() => setup++}>
-          Set up
-        </button>
-      }
-    />,
+    <LocalShareSlider control={{ value: 40, onCommit: () => undefined, locked: { onClick: () => setup++ } }} />,
   );
   const input = container.querySelector<HTMLInputElement>('input[type="range"]')!;
   expect(input.disabled).toBe(true);
-  expect(container.querySelector("[data-disabled]")).not.toBeNull();
+  expect(container.querySelector("[data-locked]")).not.toBeNull();
   await act(async () => container.querySelector<HTMLButtonElement>("button")!.click());
   expect(setup).toBe(1);
 });

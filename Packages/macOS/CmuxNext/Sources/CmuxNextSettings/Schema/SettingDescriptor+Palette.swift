@@ -260,9 +260,6 @@ extension SettingDescriptor {
         if unit == .fraction {
             return value.formatted(.percent.precision(.fractionLength(0...1)))
         }
-        if unit == .percent {
-            return (value / 100).formatted(.percent.precision(.fractionLength(0...1)))
-        }
         let number = value.formatted(.number.precision(.fractionLength(0...2)))
         switch unit {
         case .points: return String(format: SettingsText.text("settings.value.points", "%@ pt"), number)
@@ -271,7 +268,7 @@ extension SettingDescriptor {
         case .seconds: return String(format: SettingsText.text("settings.value.seconds", "%@ s"), number)
         case .minutes: return String(format: SettingsText.text("settings.value.minutes", "%@ min"), number)
         case .days: return days(Int(value.rounded())) ?? number
-        case .count, .fraction, .percent: return number
+        case .count, .fraction: return number
         }
     }
 
