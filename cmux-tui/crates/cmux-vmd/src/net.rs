@@ -631,6 +631,47 @@ mod tests {
 
     use super::*;
 
+    /// `nft -c` (parse and check, no change) on `script` in a throwaway user and network
+    /// namespace, so it needs no root. `None` where this machine has no `unshare` or `nft`.
+    fn nft_check(script: &str) -> Option<Result<(), String>> {
+        let out = Command::new("unshare")
+            .args([
+                "-rn",
+                "sh",
+                "-c",
+                "command -v nft >/dev/null || exit 99; printf %s \"$1\" | nft -c -f -",
+                "sh",
+                script,
+            ])
+            .output()
+            .ok()?;
+        match out.status.code() {
+            Some(0) => Some(Ok(())),
+            Some(99) => None,
+            // unshare itself refused (no user namespaces here).
+            _ if out.stderr.starts_with(b"unshare:") => None,
+            _ => Some(Err(String::from_utf8_lossy(&out.stderr).into_owned())),
+        }
+    }
+
+    /// Every whole script cmux-vmd hands nft parses: a chain named after an nft keyword
+    /// (`fwd`) once failed every machine's setup, and only a root test on real nftables saw it.
+    #[test]
+    fn nft_scripts_parse() {
+        let slot = Slot { n: 5 };
+        for (name, script) in [
+            ("host table, limits off", host_table(&Limits::default())),
+            ("host table, every limit", host_table(&all_limits())),
+            ("namespace table", ns_table(&slot.ns_if(), &slot.ns_ip(), &slot.ns_ip6())),
+        ] {
+            match nft_check(&script) {
+                None => return eprintln!("nft_scripts_parse: skipped, no unshare or nft here"),
+                Some(Err(e)) => panic!("{name} does not parse:\n{e}\n{script}"),
+                Some(Ok(())) => {}
+            }
+        }
+    }
+
     #[test]
     fn slot_addresses_are_unique_per_slot() {
         let s = Slot { n: 0 };
