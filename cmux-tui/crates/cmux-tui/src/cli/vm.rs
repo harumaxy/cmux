@@ -586,6 +586,7 @@ const VM_OWN_WORDS: &[&str] = &[
     "runner",
     "file",
     "tailnet",
+    "logout",
 ];
 
 /// `cmux cloud …` typed at a terminal: one line on stderr with its new name. A script (no
@@ -961,6 +962,12 @@ pub(super) fn run_if_requested(args: &[String]) -> Option<i32> {
         && verb == "tailnet"
     {
         return Some(super::vm_tailnet::run(tail, global.output == OutputMode::Json, &env));
+    }
+    if scope == Scope::Vm
+        && let [verb, tail @ ..] = rest
+        && verb == "logout"
+    {
+        return Some(super::vm_logout::run(tail, global.output == OutputMode::Json, &env));
     }
     if let Some(vm_id) = super::vm_tailnet::cloned_vm(rest)
         && let Some(refusal) = super::vm_tailnet::refuse_clone_of_joined(vm_id, &env)
