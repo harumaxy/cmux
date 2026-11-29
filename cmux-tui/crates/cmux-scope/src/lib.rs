@@ -282,9 +282,19 @@ impl Scope {
         };
         // The task knows its own id: a task that holds the last handle of its owner drops the
         // owner, and this scope, as it ends, and that drop leaves the task itself out.
+        let label = name.to_string();
+        let mut future = Box::pin(future);
+        let logged = std::future::poll_fn(move |cx| {
+            static T0: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+            let at = T0.get_or_init(std::time::Instant::now).elapsed().as_secs_f64();
+            if at > 3.0 {
+                eprintln!("TASKPOLL-DIAG {at:.3}s {label}");
+            }
+            future.as_mut().poll(cx)
+        });
         let handle = self.tracker.spawn(CURRENT_TASK.scope(id, async move {
             let _running = running;
-            future.await
+            logged.await
         }));
         let abort = handle.abort_handle();
         for table in &tables {
