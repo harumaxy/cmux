@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 @testable import CmuxNextHomeEngine
 import Testing
 
