@@ -80,9 +80,10 @@ impl S3Config {
                 e.trim_end_matches('/').to_owned(),
                 v.get("S3_REGION").cloned().unwrap_or_else(|| "us-east-1".into()),
             ),
-            None => {
-                (format!("https://{}.r2.cloudflarestorage.com", need("R2_ACCOUNT_ID")?), "auto".into())
-            }
+            None => (
+                format!("https://{}.r2.cloudflarestorage.com", need("R2_ACCOUNT_ID")?),
+                "auto".into(),
+            ),
         };
         if !endpoint.starts_with("https://") && !is_loopback(&endpoint) {
             bail!("{endpoint}: only https, or http on loopback");
@@ -114,7 +115,9 @@ fn parse_env(text: &str) -> HashMap<String, String> {
         .map(str::trim)
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
         .filter_map(|l| l.strip_prefix("export ").unwrap_or(l).split_once('='))
-        .map(|(k, v)| (k.trim().to_owned(), v.trim().trim_matches(|c| c == '"' || c == '\'').to_owned()))
+        .map(|(k, v)| {
+            (k.trim().to_owned(), v.trim().trim_matches(|c| c == '"' || c == '\'').to_owned())
+        })
         .collect()
 }
 
@@ -140,7 +143,8 @@ impl S3Store {
 
     async fn send(&self, method: &str, key: &str, body: Vec<u8>) -> Result<reqwest::Response> {
         let path = self.path(key);
-        let host = self.cfg.endpoint.split("://").nth(1).unwrap_or("").split('/').next().unwrap_or("");
+        let host =
+            self.cfg.endpoint.split("://").nth(1).unwrap_or("").split('/').next().unwrap_or("");
         let payload_hash = hex::encode(Sha256::digest(&body));
         let headers = sign_v4(&SignInput {
             method,
@@ -187,7 +191,10 @@ impl ObjectStore for S3Store {
         let r = self.send("PUT", key, body).await?;
         if !r.status().is_success() {
             let s = r.status();
-            bail!("PUT {key}: {s} {}", r.text().await.unwrap_or_default().chars().take(300).collect::<String>());
+            bail!(
+                "PUT {key}: {s} {}",
+                r.text().await.unwrap_or_default().chars().take(300).collect::<String>()
+            );
         }
         Ok(())
     }
@@ -218,7 +225,9 @@ pub struct MemStore {
 impl ObjectStore for MemStore {
     async fn age(&self, key: &str) -> Result<Option<u64>> {
         let has = self.objects.lock().unwrap_or_else(|p| p.into_inner()).contains_key(key);
-        Ok(has.then(|| self.ages.lock().unwrap_or_else(|p| p.into_inner()).get(key).copied().unwrap_or(0)))
+        Ok(has.then(|| {
+            self.ages.lock().unwrap_or_else(|p| p.into_inner()).get(key).copied().unwrap_or(0)
+        }))
     }
     async fn put(&self, key: &str, body: Vec<u8>) -> Result<()> {
         self.objects.lock().unwrap_or_else(|p| p.into_inner()).insert(key.to_owned(), body);
@@ -279,7 +288,10 @@ pub(crate) fn sign_v4(i: &SignInput<'_>) -> Vec<(&'static str, String)> {
         ("x-amz-content-sha256", i.payload_sha256.to_owned()),
         (
             "authorization",
-            format!("AWS4-HMAC-SHA256 Credential={}/{scope}, SignedHeaders={signed}, Signature={sig}", i.access_key_id),
+            format!(
+                "AWS4-HMAC-SHA256 Credential={}/{scope}, SignedHeaders={signed}, Signature={sig}",
+                i.access_key_id
+            ),
         ),
     ]
 }

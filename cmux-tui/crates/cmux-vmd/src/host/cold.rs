@@ -27,7 +27,10 @@ pub struct Cold {
 
 impl std::fmt::Debug for Cold {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Cold").field("store", &self.store.describe()).field("ttl", &self.ttl).finish()
+        f.debug_struct("Cold")
+            .field("store", &self.store.describe())
+            .field("ttl", &self.ttl)
+            .finish()
     }
 }
 
@@ -80,11 +83,19 @@ impl Host {
         }
         let _reading = SnapReader { host: self, sid };
         let sdir = self.snapshot_dir(sid);
-        let (m, moved) =
-            tier::push(Arc::clone(&cold.store), &sdir, &snap_key(sid), cold.ttl, None, cold.concurrency)
-                .await?;
+        let (m, moved) = tier::push(
+            Arc::clone(&cold.store),
+            &sdir,
+            &snap_key(sid),
+            cold.ttl,
+            None,
+            cold.concurrency,
+        )
+        .await?;
         write_json(&sdir.join(SNAP_MANIFEST), &m).await?;
-        Ok(json!({"key": snap_key(sid), "store": cold.store.describe(), "expires_unix_ms": m.expires_unix_ms, "moved": moved}))
+        Ok(
+            json!({"key": snap_key(sid), "store": cold.store.describe(), "expires_unix_ms": m.expires_unix_ms, "moved": moved}),
+        )
     }
 
     /// Make snapshot `sid` whole on this host, pulling it from the cold tier when this host lacks
@@ -98,7 +109,9 @@ impl Host {
         if self.lock_state().snapshots.contains_key(sid) && sdir.join("mem").is_file() {
             return Ok(None);
         }
-        let m = tier::manifest(&*cold.store, &snap_key(sid)).await?.ok_or(VmdError::SnapshotNotFound)?;
+        let m = tier::manifest(&*cold.store, &snap_key(sid))
+            .await?
+            .ok_or(VmdError::SnapshotNotFound)?;
         let meta: SnapshotMeta = serde_json::from_value(m.meta.clone()).context("snapshot meta")?;
         if meta.id != sid {
             return Err(anyhow!("manifest {} holds snapshot {}", snap_key(sid), meta.id).into());
@@ -125,7 +138,9 @@ impl Host {
         match self.push_snapshot(sid).await {
             Ok(_) => true,
             Err(e) => {
-                eprintln!("cmux-vmd: gc: kept snapshot {sid}: pushing it to the cold tier failed: {e}");
+                eprintln!(
+                    "cmux-vmd: gc: kept snapshot {sid}: pushing it to the cold tier failed: {e}"
+                );
                 false
             }
         }
@@ -140,7 +155,10 @@ impl Host {
         let m = self.machine(id)?;
         if !m.on_disk {
             let state = if m.state == RunState::Paused { "paused in memory" } else { "running" };
-            return Err(VmdError::InvalidState { operation: "push (pause it to disk first)", state });
+            return Err(VmdError::InvalidState {
+                operation: "push (pause it to disk first)",
+                state,
+            });
         }
         let dir = self.machine_dir(id);
         let stage = self.staging(&format!("push-{id}"));
@@ -175,11 +193,17 @@ impl Host {
         let lock = self.machine_lock(id);
         let _g = lock.lock().await;
         if self.machine(id).is_ok() || self.machine_dir(id).exists() {
-            return Err(VmdError::InvalidState { operation: "restore", state: "already on this host" });
+            return Err(VmdError::InvalidState {
+                operation: "restore",
+                state: "already on this host",
+            });
         }
         let t = Instant::now();
-        let man = tier::manifest(&*cold.store, &machine_key(id)).await?.ok_or(VmdError::MachineNotFound)?;
-        let mut meta: MachineMeta = serde_json::from_value(man.meta.clone()).context("machine meta")?;
+        let man = tier::manifest(&*cold.store, &machine_key(id))
+            .await?
+            .ok_or(VmdError::MachineNotFound)?;
+        let mut meta: MachineMeta =
+            serde_json::from_value(man.meta.clone()).context("machine meta")?;
         if meta.id != id {
             return Err(anyhow!("manifest {} holds machine {}", machine_key(id), meta.id).into());
         }

@@ -77,8 +77,9 @@ pub struct Manifest {
 }
 
 impl Manifest {
+    /// The store key of manifest `id`: a bare snapshot id, or a full key (`machines/<id>.json`).
     pub fn key(id: &str) -> String {
-        format!("snapshots/{id}.json")
+        if id.ends_with(".json") { id.to_owned() } else { format!("snapshots/{id}.json") }
     }
 }
 
@@ -200,12 +201,13 @@ pub async fn push(
     concurrency: usize,
 ) -> Result<(Manifest, Moved)> {
     let t = Instant::now();
-    let meta: serde_json::Value = serde_json::from_slice(&tokio::fs::read(dir.join("meta.json")).await?)?;
+    let meta: serde_json::Value =
+        serde_json::from_slice(&tokio::fs::read(dir.join("meta.json")).await?)?;
     let now = now_ms();
     let refresh_s = ttl.refresh_after_s();
-    let parent_fresh = parent.as_ref().filter(|p| {
-        now.saturating_sub(p.manifest.chunks_written_since_unix_ms) < refresh_s * 1000
-    });
+    let parent_fresh = parent
+        .as_ref()
+        .filter(|p| now.saturating_sub(p.manifest.chunks_written_since_unix_ms) < refresh_s * 1000);
     let mut moved = Moved::default();
     let mut oldest = now;
     if let Some(p) = parent_fresh {
@@ -215,7 +217,8 @@ pub async fn push(
     let mut files = BTreeMap::new();
     for name in FILES {
         let path = dir.join(name);
-        let size = tokio::fs::metadata(&path).await.with_context(|| format!("{}", path.display()))?.len();
+        let size =
+            tokio::fs::metadata(&path).await.with_context(|| format!("{}", path.display()))?.len();
         moved.logical_bytes += size;
         let n = size.div_ceil(CHUNK);
         let reuse = parent_fresh.and_then(|p| {
@@ -246,24 +249,28 @@ pub async fn push(
                 let _permit = permit;
                 let off = i * CHUNK;
                 let len = CHUNK.min(size - off) as usize;
-                let read = tokio::task::spawn_blocking(move || -> Result<Option<(String, Vec<u8>)>> {
-                    let f = std::fs::File::open(&path)?;
-                    let mut buf = vec![0u8; len];
-                    f.read_exact_at(&mut buf, off)?;
-                    if buf.iter().all(|b| *b == 0) {
-                        return Ok(None);
-                    }
-                    Ok(Some((hex::encode(Sha256::digest(&buf)), buf)))
-                })
-                .await??;
-                let Some((sha, raw)) = read else { return Ok::<_, anyhow::Error>((i, None, 0u64, 0u64, false)) };
+                let read =
+                    tokio::task::spawn_blocking(move || -> Result<Option<(String, Vec<u8>)>> {
+                        let f = std::fs::File::open(&path)?;
+                        let mut buf = vec![0u8; len];
+                        f.read_exact_at(&mut buf, off)?;
+                        if buf.iter().all(|b| *b == 0) {
+                            return Ok(None);
+                        }
+                        Ok(Some((hex::encode(Sha256::digest(&buf)), buf)))
+                    })
+                    .await??;
+                let Some((sha, raw)) = read else {
+                    return Ok::<_, anyhow::Error>((i, None, 0u64, 0u64, false));
+                };
                 let key = chunk_key(&sha);
                 let fresh = matches!(store.age(&key).await?, Some(age) if age < refresh_s);
                 if fresh {
                     return Ok((i, Some(sha), raw.len() as u64, 0, true));
                 }
                 let raw_len = raw.len() as u64;
-                let wire = tokio::task::spawn_blocking(move || zstd::bulk::compress(&raw, 1)).await??;
+                let wire =
+                    tokio::task::spawn_blocking(move || zstd::bulk::compress(&raw, 1)).await??;
                 let wire_len = wire.len() as u64;
                 store.put(&key, wire).await?;
                 Ok((i, Some(sha), raw_len, wire_len, false))
@@ -308,7 +315,11 @@ pub async fn manifest(store: &dyn ObjectStore, id: &str) -> Result<Option<Manife
     let Some(b) = store.get(&Manifest::key(id)).await? else { return Ok(None) };
     let m: Manifest = serde_json::from_slice(&b).context("manifest")?;
     if m.version != 1 || m.chunk_bytes != CHUNK {
-        bail!("manifest {id}: version {} chunk {} is not one this host reads", m.version, m.chunk_bytes);
+        bail!(
+            "manifest {id}: version {} chunk {} is not one this host reads",
+            m.version,
+            m.chunk_bytes
+        );
     }
     Ok(Some(m))
 }
@@ -316,7 +327,12 @@ pub async fn manifest(store: &dyn ObjectStore, id: &str) -> Result<Option<Manife
 /// Pull manifest `m` into `dir` (which must not exist): files are made sparse at their sizes and
 /// each non-zero chunk is fetched, checked against its address and written at its offset. The
 /// manifest's meta is written last, as `meta.json`.
-pub async fn pull(store: Arc<dyn ObjectStore>, m: &Manifest, dir: &Path, concurrency: usize) -> Result<Moved> {
+pub async fn pull(
+    store: Arc<dyn ObjectStore>,
+    m: &Manifest,
+    dir: &Path,
+    concurrency: usize,
+) -> Result<Moved> {
     let t = Instant::now();
     if now_ms() > m.expires_unix_ms {
         bail!("snapshot {} expired at {} ms", m.id, m.expires_unix_ms);
@@ -330,7 +346,12 @@ pub async fn pull(store: Arc<dyn ObjectStore>, m: &Manifest, dir: &Path, concurr
         for name in FILES {
             let fc = m.files.get(name).ok_or_else(|| anyhow!("manifest {} lacks {name}", m.id))?;
             if fc.chunks.len() as u64 != fc.size.div_ceil(CHUNK) {
-                bail!("manifest {}: {name} has {} chunks for {} bytes", m.id, fc.chunks.len(), fc.size);
+                bail!(
+                    "manifest {}: {name} has {} chunks for {} bytes",
+                    m.id,
+                    fc.chunks.len(),
+                    fc.size
+                );
             }
             moved.logical_bytes += fc.size;
             let path = partial.join(name);
@@ -426,7 +447,8 @@ mod tests {
         let src = snapshot_dir(&root, "snap-a", &[(0, 1), (9 << 20, 2)]);
         let store = MemStore::default();
         let s: Arc<dyn ObjectStore> = Arc::new(store.clone());
-        let (m, moved) = push(Arc::clone(&s), &src, "snap-a", Ttl::default(), None, 4).await.unwrap();
+        let (m, moved) =
+            push(Arc::clone(&s), &src, "snap-a", Ttl::default(), None, 4).await.unwrap();
         // mem: 2 of 4 chunks; disk: 1 of 16; vmstate: 1.
         assert_eq!(moved.chunks_moved, 4, "{moved:?}");
         assert_eq!(m.files["mem"].chunks.iter().filter(|c| c.is_some()).count(), 2);
@@ -434,11 +456,18 @@ mod tests {
         let got = manifest(&*s, "snap-a").await.unwrap().unwrap();
         pull(Arc::clone(&s), &got, &dst, 4).await.unwrap();
         for f in FILES {
-            assert_eq!(std::fs::read(src.join(f)).unwrap(), std::fs::read(dst.join(f)).unwrap(), "{f}");
+            assert_eq!(
+                std::fs::read(src.join(f)).unwrap(),
+                std::fs::read(dst.join(f)).unwrap(),
+                "{f}"
+            );
         }
-        assert_eq!(std::fs::read(dst.join("meta.json")).unwrap(), br#"{
+        assert_eq!(
+            std::fs::read(dst.join("meta.json")).unwrap(),
+            br#"{
   "id": "snap-a"
-}"#);
+}"#
+        );
         // A second push of the same bytes moves nothing but its manifest.
         let before = store.puts.lock().unwrap().len();
         let (_, again) = push(s, &src, "snap-a2", Ttl::default(), None, 4).await.unwrap();
@@ -490,9 +519,16 @@ mod tests {
         let mut old = pm.clone();
         old.chunks_written_since_unix_ms = 0;
         store.puts.lock().unwrap().clear();
-        push(s, &child, "c2", Ttl::default(), Some(Parent { manifest: &old, mem_dirty: &dirty }), 4)
-            .await
-            .unwrap();
+        push(
+            s,
+            &child,
+            "c2",
+            Ttl::default(),
+            Some(Parent { manifest: &old, mem_dirty: &dirty }),
+            4,
+        )
+        .await
+        .unwrap();
         assert!(store.puts.lock().unwrap().contains(&key));
         std::fs::remove_dir_all(&root).unwrap();
     }
@@ -508,7 +544,11 @@ mod tests {
         m.expires_unix_ms = 1;
         assert!(pull(Arc::clone(&s), &m, &root.join("e"), 2).await.is_err());
         let sha = good.files["mem"].chunks[0].clone().unwrap();
-        store.objects.lock().unwrap().insert(chunk_key(&sha), zstd::bulk::compress(&[1u8; 4 << 20], 1).unwrap());
+        store
+            .objects
+            .lock()
+            .unwrap()
+            .insert(chunk_key(&sha), zstd::bulk::compress(&[1u8; 4 << 20], 1).unwrap());
         let err = pull(s, &good, &root.join("bad"), 2).await.unwrap_err();
         assert!(format!("{err:#}").contains("does not match"), "{err:#}");
         assert!(!root.join("bad").exists() && !root.join("bad.partial").exists());
