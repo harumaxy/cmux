@@ -191,6 +191,21 @@ struct ChiefComputerControlTests {
         #expect(throws: Never.self) { try store.checkNotHeld(machine: Self.machine(), byPerson: false) }
     }
 
+    /// https://github.com/manaflow-ai/cmux/issues/66185: the person's Take Over on a Chief's Cloud machine tells the app once they hold it, so it hides the
+    /// Chief's agent cursor on the machine's display at once; Give Back does not.
+    @Test func takingOverAMachineHidesTheChiefsCursorOnceThePersonHoldsIt() async throws {
+        let store = ChiefComputerControlStore()
+        var tookOver = 0
+        let source = HomeChiefComputerControlSource.machine("vm-cursor", store: store, openInteractive: {}, tookOver: {
+            #expect(store.state(.machine("vm-cursor"))?.holder == .human)
+            tookOver += 1
+        })
+        try await source.takeOver()
+        #expect(tookOver == 1)
+        try await source.handBack()
+        #expect(tookOver == 1)
+    }
+
     /// A machine's hold ends by itself ten minutes after the person's last input, computed when read
     /// (the viewer reports input under the id in lower case). Until then automation stays refused; after
     /// it, a late input does not bring the hold back.
