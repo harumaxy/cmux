@@ -76,7 +76,8 @@ impl Agent {
             Agent::Gemini => {
                 "d=\"${GEMINI_CLI_HOME:-$HOME}/.gemini\"; \
                  if [ -f \"$d/.env\" ]; then \
-                 sed -i -E '/^[[:space:]]*(export[[:space:]]+)?(GEMINI|GOOGLE)_API_KEY=/d' \"$d/.env\"; \
+                 grep -vE '^[[:space:]]*(export[[:space:]]+)?(GEMINI|GOOGLE)_API_KEY=' \"$d/.env\" > \"$d/.env.cmux-logout\"; \
+                 cat \"$d/.env.cmux-logout\" > \"$d/.env\"; rm -f \"$d/.env.cmux-logout\"; \
                  fi; \
                  rm -f \"$d/oauth_creds.json\""
             }
@@ -132,7 +133,10 @@ pub(super) fn parse(tail: &[String]) -> Result<Args, String> {
 }
 
 /// Runs each agent's step on the VM. Ok: whether each is signed out now.
-pub(super) fn sign_out(guest: &mut dyn Guest, agents: &[Agent]) -> Vec<(Agent, Result<bool, String>)> {
+pub(super) fn sign_out(
+    guest: &mut dyn Guest,
+    agents: &[Agent],
+) -> Vec<(Agent, Result<bool, String>)> {
     agents
         .iter()
         .map(|&agent| (agent, guest.exec(&agent.step()).map(|ran| ran.exit_code == 0)))
@@ -157,7 +161,9 @@ pub(super) fn lines(vm_id: &str, done: &[(Agent, Result<bool, String>)]) -> Vec<
     done.iter()
         .map(|(agent, out)| match out {
             Ok(true) => format!("{}: signed out of {vm_id}", agent.name()),
-            Ok(false) => format!("{}: still signed in on {vm_id} (its login is still there)", agent.name()),
+            Ok(false) => {
+                format!("{}: still signed in on {vm_id} (its login is still there)", agent.name())
+            }
             Err(why) => format!("{}: could not reach {vm_id} ({why})", agent.name()),
         })
         .collect()
