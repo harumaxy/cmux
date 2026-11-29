@@ -487,7 +487,15 @@ mod imp {
                     .and_then(|b| <[u8; 4]>::try_from(b).ok())
                     .map_or(0, u32::from_ne_bytes)
             };
-            super::is_change_event(word(12), word(20))
+            {
+                eprintln!(
+                    "NETWATCH-DIAG subclass={} code={} len={}",
+                    word(12),
+                    word(20),
+                    message.len()
+                );
+                super::is_change_event(word(12), word(20))
+            }
         }
         #[cfg(not(target_os = "macos"))]
         {
