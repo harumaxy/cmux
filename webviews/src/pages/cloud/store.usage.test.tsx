@@ -213,7 +213,9 @@ test("the allowance reads the server's minutes and drops what it cannot show", (
 
 async function withSwitch(on: boolean, run: () => Promise<void>) {
   const saved = (globalThis as { document?: unknown }).document;
-  (globalThis as { document?: unknown }).document = { documentElement: { dataset: { cloudSpendLimit: on ? "on" : "off" } } };
+  (globalThis as { document?: unknown }).document = {
+    documentElement: { dataset: { cloudSpendLimit: on ? "on" : "off" } },
+  };
   try {
     await run();
   } finally {
