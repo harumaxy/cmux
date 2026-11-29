@@ -14,7 +14,10 @@
 //! GET    /v1/snapshots
 //! DELETE /v1/snapshots/{id}
 //! POST   /v1/snapshots/{id}/fork      same body as create (image ignored)
-//! GET    /v1/host                     capacity for placement: memory budget, machines by state, slots, disk
+//! GET    /v1/placement                counted capacity for cross-host placement (place.rs, vmd-capacity/v1)
+//! GET    /v1/host                     capacity for placement: memory budget, machines by state, slots, disk, draining
+//! POST   /v1/host/drain               {deadline_ms?}: refuse new work, write every machine to disk (reboot prep)
+//! POST   /v1/host/undrain             take work again (the drain outlives a reboot)
 //! GET    /healthz                     (no token)
 //! /v1/vms..., /v1/templates...        cmux-platform's own-host contract (ownhost.rs)
 //! ```
@@ -52,12 +55,15 @@ pub fn router(host: Arc<Host>, own: Arc<OwnHost>, token: String) -> Router {
         .route("/v1/machines", post(create).get(list))
         .route("/v1/machines/{id}", get(get_one).delete(remove))
         .route("/v1/host", get(host_capacity))
+        .route("/v1/host/drain", post(drain))
+        .route("/v1/host/undrain", post(undrain))
         .route("/v1/machines/{id}/pause", post(pause))
         .route("/v1/machines/{id}/resume", post(resume))
         .route("/v1/machines/{id}/snapshot", post(snapshot))
         .route("/v1/machines/{id}/files", get(read_file).put(write_file))
         .route("/v1/machines/{id}/exec", post(exec))
         .route("/v1/machines/{id}/ports", get(ports))
+        .route("/v1/placement", get(placement))
         .route("/v1/snapshots", get(snapshots))
         .route("/v1/snapshots/{id}", delete(remove_snapshot))
         .route("/v1/snapshots/{id}/fork", post(fork))
@@ -143,6 +149,27 @@ async fn host_capacity(State(st): State<AppState>) -> ApiResult {
     Ok(Json(json!({"host": st.host.capacity()})).into_response())
 }
 
+#[derive(serde::Deserialize, Default)]
+struct DrainBody {
+    #[serde(default)]
+    deadline_ms: Option<u64>,
+}
+
+async fn drain(State(st): State<AppState>, body: Bytes) -> ApiResult {
+    let body = if body.is_empty() {
+        DrainBody::default()
+    } else {
+        serde_json::from_slice::<DrainBody>(&body)
+            .map_err(|e| VmdError::InvalidInput(format!("drain body: {e}")))?
+    };
+    let deadline = std::time::Duration::from_millis(body.deadline_ms.unwrap_or(300_000));
+    Ok(Json(json!({"host": st.host.drain(deadline).await?})).into_response())
+}
+
+async fn undrain(State(st): State<AppState>) -> ApiResult {
+    Ok(Json(json!({"host": st.host.undrain().await?})).into_response())
+}
+
 #[derive(Deserialize)]
 struct PauseBody {
     #[serde(default)]
@@ -172,6 +199,22 @@ async fn resume(State(st): State<AppState>, Path(id): Path<String>) -> ApiResult
 async fn snapshot(State(st): State<AppState>, Path(id): Path<String>) -> ApiResult {
     let (snapshot, timing) = st.host.snapshot(&id).await?;
     Ok((StatusCode::CREATED, Json(json!({"snapshot": snapshot, "timing": timing}))).into_response())
+}
+
+async fn placement(State(st): State<AppState>) -> ApiResult {
+    let facts = crate::place::HostFacts {
+        name: crate::place::kernel_hostname(),
+        accepting: !st.host.config().root.join(crate::place::DRAIN_FILE).exists(),
+        mem_total_mib: crate::place::mem_total_mib(),
+        threads: std::thread::available_parallelism().map_or(1, |n| n.get() as u64),
+        at_unix_ms: crate::fleet::now_ms(),
+    };
+    let record = crate::place::HostCapacity::from_books(
+        &st.host.capacity(),
+        &st.host.contract_capacity(),
+        &facts,
+    );
+    Ok(Json(record).into_response())
 }
 
 async fn snapshots(State(st): State<AppState>) -> ApiResult {
