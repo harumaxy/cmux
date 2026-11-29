@@ -606,7 +606,7 @@ index b20b0bdeec58..fa4487f735c4 100644
 +    }
 +}
 diff --git a/cmux-tui/crates/cmux-vmd/src/proto.rs b/cmux-tui/crates/cmux-vmd/src/proto.rs
-index e89d0a7e9b9e..283ab0ca488c 100644
+index e89d0a7e9b9e..eff982a77fcc 100644
 --- a/cmux-tui/crates/cmux-vmd/src/proto.rs
 +++ b/cmux-tui/crates/cmux-vmd/src/proto.rs
 @@ -3,6 +3,13 @@
@@ -623,7 +623,17 @@ index e89d0a7e9b9e..283ab0ca488c 100644
  
  use std::io::{self, Read, Write};
  
-@@ -32,9 +39,15 @@ pub enum GuestRequest {
+@@ -14,6 +21,9 @@ pub const GUEST_AGENT_PORT: u32 = 52;
+ /// Largest frame either side accepts (files and exec output ride in frames).
+ pub const MAX_FRAME: usize = 256 * 1024 * 1024;
+ 
++/// A reply frame up to this size is joined with its length prefix into one write.
++const SMALL_FRAME: usize = 64 * 1024;
++
+ #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+ #[serde(tag = "op", rename_all = "snake_case")]
+ pub enum GuestRequest {
+@@ -32,9 +42,15 @@ pub enum GuestRequest {
          /// Kill the process after this many milliseconds; 0 = no limit.
          #[serde(default)]
          timeout_ms: u64,
@@ -639,7 +649,7 @@ index e89d0a7e9b9e..283ab0ca488c 100644
      },
      WriteFile {
          path: String,
-@@ -43,6 +56,13 @@ pub enum GuestRequest {
+@@ -43,6 +59,13 @@ pub enum GuestRequest {
          #[serde(default)]
          mode: Option<u32>,
      },
@@ -653,7 +663,7 @@ index e89d0a7e9b9e..283ab0ca488c 100644
      /// Step the guest's realtime clock to the host's. The host sends it right after a snapshot
      /// restore or a resume: kvmclock stops while the VM is paused or saved, so the guest wakes
      /// with its wall clock in the past, and cmux-host's clock-set wake (`TFD_TIMER_CANCEL_ON_SET`)
-@@ -71,6 +91,16 @@ pub enum GuestResponse {
+@@ -71,6 +94,16 @@ pub enum GuestResponse {
          /// base64
          data: String,
      },
@@ -670,7 +680,7 @@ index e89d0a7e9b9e..283ab0ca488c 100644
      Ok,
      /// The answer to [`GuestRequest::SetClock`]: how far the guest's clock moved (host time
      /// minus the guest's old time, in nanoseconds; positive means the guest was behind).
-@@ -82,6 +112,78 @@ pub enum GuestResponse {
+@@ -82,6 +115,87 @@ pub enum GuestResponse {
      },
  }
  
@@ -737,19 +747,28 @@ index e89d0a7e9b9e..283ab0ca488c 100644
 +    }
 +    let frame = serde_json::to_vec(&reply).map_err(io::Error::other)?;
 +    let len = u32::try_from(frame.len()).map_err(io::Error::other)?;
-+    // One buffer for the frame and its body: one write on the socket, not three.
-+    let mut out = Vec::with_capacity(4 + frame.len() + body.len());
-+    out.extend_from_slice(&len.to_be_bytes());
-+    out.extend_from_slice(&frame);
-+    out.extend_from_slice(&body);
-+    conn.write_all(&out)?;
++    // A small frame goes out with its length in one write. A large one (a base64 reply, several
++    // MB) is written where it lies, as the guest did before raw bodies: a joined copy of it is
++    // the one difference on the flag-off path. A raw body is never copied.
++    if frame.len() <= SMALL_FRAME {
++        let mut head = Vec::with_capacity(4 + frame.len());
++        head.extend_from_slice(&len.to_be_bytes());
++        head.extend_from_slice(&frame);
++        conn.write_all(&head)?;
++    } else {
++        conn.write_all(&len.to_be_bytes())?;
++        conn.write_all(&frame)?;
++    }
++    if !body.is_empty() {
++        conn.write_all(&body)?;
++    }
 +    conn.flush()
 +}
 +
  /// How far a [`GuestRequest::SetClock`] to `host_ns` moves a guest clock that reads `guest_ns`
  /// (both nanoseconds since the Unix epoch), clamped to `i64`.
  pub fn clock_step_ns(guest_ns: u64, host_ns: u64) -> i64 {
-@@ -125,6 +227,7 @@ mod tests {
+@@ -125,6 +239,7 @@ mod tests {
              cwd: None,
              stdin: String::new(),
              timeout_ms: 0,
@@ -757,7 +776,7 @@ index e89d0a7e9b9e..283ab0ca488c 100644
          };
          let mut buf = Vec::new();
          write_frame(&mut buf, &req).unwrap();
-@@ -156,6 +259,71 @@ mod tests {
+@@ -156,6 +271,71 @@ mod tests {
          assert_eq!(clock_step_ns(u64::MAX, 0), i64::MIN);
      }
  
