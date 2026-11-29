@@ -735,28 +735,9 @@ impl Hub {
             return Err(saturated_refusal(over, why, suggested.as_deref(), scaling_up));
         }
         // A create that went around placement is counted (`router_ledger.rs`, RFD 0220 B6).
-        if let Some(kind) = crate::router_ledger::bypass(
-            ask.route,
-            ask.person,
-            admitted.placed.is_some() || admitted.freed.is_some(),
-            verdict.over.is_some(),
-        ) {
-            crate::router_ledger::record(&crate::router_ledger::Bypass {
-                kind,
-                route: ask.route.unwrap_or(crate::router_ledger::Route::Unrouted),
-                who: ask.who,
-                caller: ask.caller,
-                origin: ask.origin,
-                created_by: ask.created_by.as_ref(),
-                name: ask.name.as_deref(),
-                live,
-                max: registry
-                    .as_deref()
-                    .zip(machine.as_deref())
-                    .and_then(|(r, m)| max_lanes(r, m)),
-                why: ask.route_why.clone(),
-            });
-        }
+        let max = registry.as_deref().zip(machine.as_deref()).and_then(|(r, m)| max_lanes(r, m));
+        let moved = admitted.placed.is_some() || admitted.freed.is_some();
+        crate::router_ledger::note(&ask, moved, verdict.over.is_some(), live, max);
         admitted.warning = match (&verdict.over, &peers) {
             (Some(over), Some(peers)) => Some(self.over_cap_warning(over, peers, &ask, scaling_up)),
             _ => None,
@@ -1016,15 +997,8 @@ pub(crate) struct Ask<'a> {
     /// `start_session` parent; None for a person, the app or a script. Its lane's
     /// fan-out cap applies (`lane_fanout.rs`).
     pub caller: Option<&'a str>,
-    /// What placement decided for a `session/new` (`router_ledger::route_of`), for the
-    /// workaround ledger; None for a create it does not watch (a fork, an aside, a sub-session).
-    pub route: Option<crate::router_ledger::Route>,
-    /// The launcher's reason for going around placement (`_meta.acpmux.placeWhy`).
-    pub route_why: Option<String>,
-    /// The connection's origin and, from a proven peer, the `createdBy` it stamped: who and
-    /// from where, for the ledger.
-    pub origin: &'static str,
-    pub created_by: Option<Value>,
+    /// What the router's workaround ledger reads (`router_ledger::LedgerAsk`, RFD 0220 B6).
+    pub ledger: crate::router_ledger::LedgerAsk,
 }
 
 /// [`Ask::waiting`]: sends `_acpmux/admission_waiting`'s params to the creating connection.

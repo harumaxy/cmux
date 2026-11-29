@@ -211,7 +211,6 @@ mod home_writers_by_path_tests;
 pub(crate) mod host_fingerprint;
 pub mod host_load;
 pub mod host_load_watch;
-pub mod host_overload;
 pub mod host_pressure;
 pub mod hosted_mcp;
 pub mod hub;
@@ -382,8 +381,8 @@ pub mod review_brief;
 pub mod route_account;
 mod route_probe;
 pub mod route_shadow;
-pub mod routes;
 pub mod router_ledger;
+pub mod routes;
 pub mod rows;
 pub mod rpc;
 // `acpmux run-ask`: run an accepted forum `run` ask here or through the scheduler.

@@ -421,22 +421,7 @@ pub(super) async fn run(cmd: Command, json_out: bool, suppress_reads: bool) -> R
             if let Some(h) = &host {
                 meta["peer"] = json!(h);
             }
-            if placed {
-                meta["autoPlace"] = json!(true);
-            }
-            // What was decided, for the router's workaround ledger (`router_ledger.rs`): a
-            // named machine (`local` too) is pinned; no --machine on a fleet host is unrouted.
-            if !placed && args.host.is_some() {
-                meta["placeChoice"] = json!("pinned");
-            }
-            if let Some(why) = args
-                .why
-                .clone()
-                .or_else(|| std::env::var(crate::router_ledger::WHY_ENV).ok())
-                .filter(|w| !w.trim().is_empty())
-            {
-                meta[crate::router_ledger::WHY_FIELD] = json!(why);
-            }
+            crate::router_ledger::stamp(&mut meta, placed, args.host.is_some(), args.why.clone());
             if args.force_admit {
                 meta["forceAdmit"] = json!(true);
             }
