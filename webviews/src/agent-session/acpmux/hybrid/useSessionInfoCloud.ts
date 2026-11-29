@@ -19,7 +19,11 @@ export function useSessionInfoCloud(
     const keep = place.keep;
     const gate = place.gate ? { gate: place.gate } : {};
     if (!keep)
-      return { view: { lit: false, pin: place.mode, at: place.at, used: 0, total: 0 }, setPin: actions.setMode, ...gate };
+      return {
+        view: { lit: false, pin: place.mode, at: place.at, used: 0, total: 0 },
+        setPin: actions.setMode,
+        ...gate,
+      };
     return {
       view: { lit: keep.lit, waiting: keep.waiting, pin: place.mode, at: place.at, used: keep.used, total: keep.total },
       setLit: (on: boolean) => actions.setPriority(on ? "high" : "normal"),

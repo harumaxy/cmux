@@ -7,6 +7,7 @@ import { useT } from "../i18n";
 import { Icon } from "../icons/Icon";
 import { rowIconSize } from "../icons/iconSize";
 import { Switch } from "../../../ui/Switch";
+import { Button } from "../../../ui/Button";
 import { Menu, MenuButton, MenuItem, MenuPopup, MenuRadioGroup, MenuRadioItem } from "../../../ui/Menu";
 import { WithFacts } from "../chips/FactsHoverCard";
 import { CloudToggle } from "./CloudToggle";
@@ -158,8 +159,8 @@ export function SessionInfoCloudRows({
         // The subscription gate's one line (Leo, 2026-11-29: "these features can only be enabled if you have a
         // subscription with us"). A whole-row button as its neighbors: the click upgrades or signs in.
         <li data-testid="session-info-gate" data-why={gate?.why}>
-          <button
-            type="button"
+          <Button
+            bare
             className={
               gateLook === "note"
                 ? "acpmux-session-info-row acpmux-session-info-row--button acpmux-hybrid-gate acpmux-hybrid-gate--note"
@@ -169,8 +170,10 @@ export function SessionInfoCloudRows({
           >
             {gateLook === "row" && <Icon name="cloud" size={ROW_ICON} row fit />}
             <span className="acpmux-session-info-row__name acpmux-hybrid-gate__line">{t(gated.line)}</span>
-            {gateLook === "row" && <span className="acpmux-session-info-row__end acpmux-hybrid-gate__action">{t(gated.action)}</span>}
-          </button>
+            {gateLook === "row" && (
+              <span className="acpmux-session-info-row__end acpmux-hybrid-gate__action">{t(gated.action)}</span>
+            )}
+          </Button>
         </li>
       )}
     </>

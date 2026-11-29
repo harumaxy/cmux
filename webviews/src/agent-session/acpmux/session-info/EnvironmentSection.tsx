@@ -355,7 +355,9 @@ export function EnvironmentSection({
         </Row>
       )}
       {screenSharingLook === "grouped" && screenSharingRows}
-      {cloud && <SessionInfoCloudRows control={cloud} look={cloudLook} toggleLook={cloudToggleLook} gateLook={cloudGateLook} />}
+      {cloud && (
+        <SessionInfoCloudRows control={cloud} look={cloudLook} toggleLook={cloudToggleLook} gateLook={cloudGateLook} />
+      )}
       {!cloud && remoteControl && (
         <li className="acpmux-session-info-row">
           <Icon name={remoteControlIcon} size={ROW_ICON} row fit />

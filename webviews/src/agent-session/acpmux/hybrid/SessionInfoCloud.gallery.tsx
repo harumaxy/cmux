@@ -138,7 +138,7 @@ export default componentEntry<Props>({
       props: { stage: "info", look: "button", state: "on", toggleLook: "sky" },
     },
     "gate-row": {
-      note: "Chosen: the subscription gate (Leo, 2026-11-29: \"these features can only be enabled if you have a subscription with us\"). Keep Running is gone, Runs On keeps Local and disables AutoCloud and Cloud, and one row under it names why with Upgrade at its end.",
+      note: 'Chosen: the subscription gate (Leo, 2026-11-29: "these features can only be enabled if you have a subscription with us"). Keep Running is gone, Runs On keeps Local and disables AutoCloud and Cloud, and one row under it names why with Upgrade at its end.',
       props: { stage: "info", look: "where", state: "off", gate: "no-plan", gateLook: "row" },
     },
     "gate-row-signed-out": {
