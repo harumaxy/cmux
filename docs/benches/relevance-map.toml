@@ -186,15 +186,10 @@ paths = [
 
 [[area]]
 name = "Swift↔Rust bridge (sync calls from the main actor)"
-paths = [
-  "Packages/macOS/CmuxNext/Sources/CmuxNextApp/Home/HomeRules.swift",
-  "Packages/macOS/CmuxNext/Sources/CmuxNextHomeModel/HomeRules.swift",
-  "Packages/macOS/CmuxNext/Sources/CmuxNextCompat/BridgeByteMeter.swift",
-]
+paths = ["Packages/macOS/CmuxNext/Sources/CmuxNextApp/Home/HomeRules.swift"]
 situations = ["bridge", "main-thread"]
-benches = ["SidebarBridgeBytesPerRowTests"]
-tests = ["swift test --package-path Packages/macOS/CmuxNext --filter CmuxNextAppTests.SidebarBridgeBytesPerRowTests"]
-budget = "bytes sent per sidebar row <= 2 KB at 1,104 rows x 5 Chiefs, 160 KB cmux.json"
+benches = []
+tests = ["swift test --package-path Packages/macOS/CmuxNext --filter CmuxNextAppTests"]
 
 [[area]]
 name = "Swift↔Rust bridge"
@@ -204,7 +199,7 @@ paths = [
   "cmux-tui/crates/cmux-app-ffi",
 ]
 situations = ["bridge"]
-benches = ["ChiefFaceFlushBenchTests", "SidebarBridgeBytesPerRowTests"]
+benches = ["ChiefFaceFlushBenchTests"]
 tests = [
   "cargo test --manifest-path cmux-tui/Cargo.toml -p cmux-home-rules",
   "cargo test --manifest-path cmux-tui/crates/cmux-app-ffi/Cargo.toml -p cmux-app-ffi",
