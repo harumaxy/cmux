@@ -1,0 +1,17 @@
+{
+  "envs": [
+    ["light", "none"],
+    ["dark", "none"]
+  ],
+  "shots": [
+    {
+      "name": "cloud-machine-detail",
+      "entry": "pages.cloud",
+      "variant": "machines",
+      "width": 1000,
+      "height": 680,
+      "deviceScaleFactor": 2,
+      "arms": { "now": "" }
+    }
+  ]
+}
