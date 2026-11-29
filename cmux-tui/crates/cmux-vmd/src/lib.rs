@@ -8,6 +8,7 @@
 //! host behind the AutoCloud `MachineProvider` trait.
 
 pub mod cmd;
+pub mod edge_tls;
 pub mod fc;
 pub mod host;
 pub mod net;

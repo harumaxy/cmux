@@ -25,7 +25,7 @@ pub const GUEST_IP: &str = "172.16.0.2";
 pub const GATEWAY_IP: &str = "172.16.0.1";
 pub const GUEST_IP6: &str = "fd00:cafe::2";
 pub const GATEWAY_IP6: &str = "fd00:cafe::1";
-const TABLE: &str = "cmux_vmd";
+pub(crate) const TABLE: &str = "cmux_vmd";
 
 /// What a guest may reach. The default reaches nothing.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -106,6 +106,27 @@ impl Slot {
     }
 }
 
+/// TLS edge steering (edge_tls.rs): the slot's gateway :443 goes to the host-side veth address
+/// at `port`, and the host input chain admits that one (interface, address, port).
+pub async fn steer_edge(slot: &Slot, port: u16, on: bool) -> Result<()> {
+    let (host_if, host_ip) = (slot.host_if(), slot.host_ip());
+    let element = format!("{{ \"{host_if}\" . {host_ip} . {port} }}");
+    if on {
+        nft(
+            &format!(
+                "add table ip vmdedge\ndelete table ip vmdedge\ntable ip vmdedge {{\n  chain pre {{\n    type nat hook prerouting priority -100; policy accept;\n    iifname \"tap0\" ip daddr {GATEWAY_IP} tcp dport 443 dnat to {host_ip}:{port}\n  }}\n}}\n"
+            ),
+            Some(&slot.netns()),
+        )
+        .await?;
+        nft(&format!("add element inet {TABLE} edge_ok {element}\n"), None).await
+    } else {
+        let _ = nft("add table ip vmdedge\ndelete table ip vmdedge\n", Some(&slot.netns())).await;
+        let _ = nft(&format!("delete element inet {TABLE} edge_ok {element}\n"), None).await;
+        Ok(())
+    }
+}
+
 /// Kernel command line fragment that addresses the guest (the agent reads the `cmux.*` keys).
 pub fn guest_boot_args(dns: &str) -> String {
     format!(
@@ -124,7 +145,7 @@ async fn run(args: &[&str]) -> Result<()> {
     Ok(())
 }
 
-async fn nft(script: &str, netns: Option<&str>) -> Result<()> {
+pub(crate) async fn nft(script: &str, netns: Option<&str>) -> Result<()> {
     let mut c = match netns {
         Some(ns) => {
             let mut c = Command::new("ip");
@@ -203,6 +224,7 @@ fn host_table() -> String {
 delete table inet {TABLE}
 table inet {TABLE} {{
   map egress {{ type ifname : verdict; }}
+  set edge_ok {{ type ifname . ipv4_addr . inet_service; }}
   chain forward {{
     type filter hook forward priority 0; policy accept;
     ct state established,related accept
@@ -213,6 +235,7 @@ table inet {TABLE} {{
   chain input {{
     type filter hook input priority 0; policy accept;
     iifname "vmdh*" ct state established,related accept
+    iifname . ip daddr . tcp dport @edge_ok accept
     iifname "vmdh*" drop
   }}
   chain postrouting {{

@@ -12,6 +12,10 @@
 //! PUT    /v1/vms/{id}/files       {path, mode?, content_b64}      (the bind file)
 //! POST   /v1/vms/{id}/exec        {command, stdin_b64?, timeout_ms?}
 //! GET    /v1/capacity             {vcpus_free, mem_mib_free, vms, max_vms}
+//! GET    /v1/features             {features: [..]}
+//! PUT    /v1/vms/{id}/https-proxies/{hostname}  {destination, headers}   (edge_tls.rs)
+//! DELETE /v1/vms/{id}/https-proxies/{hostname}
+//! GET    /v1/vms/{id}/https-proxies              {hostnames}
 //! PUT    /v1/templates/{name}     {snapshot_id}
 //! GET    /v1/templates
 //! DELETE /v1/templates/{name}
@@ -42,10 +46,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+use crate::edge_tls::{EdgeTls, HttpsProxy};
 use crate::host::{
     CreateRequest, ExecRequest, Host, MachineMeta, RunState, SnapshotMeta, VmdError,
 };
-use crate::net::Egress;
+use crate::net::{Egress, Slot};
 use crate::server::{ApiError, ApiResult};
 use crate::set_field;
 
@@ -90,6 +95,17 @@ pub struct OwnHost {
     host: Arc<Host>,
     dir: PathBuf,
     ledger: Mutex<Ledger>,
+    /// TLS edge rules (`--edge-tls-port`); unset, `https_proxies` are refused.
+    edge: std::sync::OnceLock<Arc<EdgeTls>>,
+}
+
+/// The contract features this daemon has on top of v1 (`GET /v1/features`).
+fn features(own: &OwnHost) -> Vec<&'static str> {
+    let mut out = Vec::new();
+    if own.edge.get().is_some() {
+        out.push(crate::edge_tls::FEATURE);
+    }
+    out
 }
 
 fn now_ms() -> u64 {
@@ -181,6 +197,8 @@ struct CreateBody {
     name: String,
     #[serde(default)]
     tag: BTreeMap<String, Value>,
+    #[serde(default)]
+    https_proxies: Vec<HttpsProxy>,
 }
 
 /// The fields a replay must match, in a fixed order (the tag map is sorted).
@@ -192,6 +210,17 @@ struct CreateKey<'a> {
     disk_gib: u32,
     name: &'a str,
     tag: &'a BTreeMap<String, String>,
+    /// `hostname -> destination` (never a header value); absent when empty, so the keys of
+    /// creates without proxies are what they were.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    https_proxies: BTreeMap<&'a str, &'a str>,
+}
+
+#[derive(Deserialize)]
+struct ProxyBody {
+    destination: String,
+    #[serde(default)]
+    headers: BTreeMap<String, String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -260,9 +289,70 @@ impl OwnHost {
             }
         }
         prune(&mut ledger.requests);
-        let own = Arc::new(Self { host, dir, ledger: Mutex::new(ledger) });
+        let own = Arc::new(Self {
+            host,
+            dir,
+            ledger: Mutex::new(ledger),
+            edge: std::sync::OnceLock::new(),
+        });
         own.compact()?;
         Ok(own)
+    }
+
+    /// Turn TLS edge rules on, and re-steer every VM that kept rules (the host table, and with
+    /// it the admitted (slot, port) set, is rebuilt at daemon start).
+    pub async fn set_edge_tls(&self, edge: Arc<EdgeTls>) -> anyhow::Result<()> {
+        if self.edge.set(Arc::clone(&edge)).is_err() {
+            anyhow::bail!("edge-tls is already on");
+        }
+        for vm in edge.vms() {
+            match self.host.get(&vm) {
+                Ok(m) => {
+                    if let Err(e) = edge.steer(&Slot { n: m.slot }, true).await {
+                        eprintln!("cmux-vmd edge-tls: steer vm {vm}: {e:#}");
+                    }
+                }
+                // Deleted while the daemon was down.
+                Err(_) => edge.forget(&vm)?,
+            }
+        }
+        Ok(())
+    }
+
+    fn edge(&self) -> Result<&Arc<EdgeTls>, ApiError> {
+        self.edge.get().ok_or_else(|| {
+            ApiError(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "https_proxies_unavailable",
+                "this host runs without TLS edge rules (--edge-tls-port)".into(),
+            )
+        })
+    }
+
+    /// Make `vm`'s rules take effect: steer its slot and bring the guest's trust store and
+    /// /etc/hosts up to date.
+    async fn sync_edge(&self, edge: &EdgeTls, vm: &str) -> Result<(), ApiError> {
+        let m = self.host.get(vm).map_err(|_| not_found())?;
+        edge.steer(&Slot { n: m.slot }, true).await.map_err(backend)?;
+        let req = ExecRequest {
+            program: "/bin/sh".into(),
+            args: vec!["-c".into(), edge.guest_script(vm)],
+            stdin: B64.encode(edge.ca_pem()),
+            timeout_ms: 30_000,
+            ..ExecRequest::default()
+        };
+        let (code, _, stderr) = self.host.exec(vm, req).await?;
+        if code != 0 {
+            return Err(ApiError(
+                StatusCode::BAD_GATEWAY,
+                "guest_failed",
+                format!(
+                    "the guest did not take the edge rules (exit {code}): {}",
+                    String::from_utf8_lossy(&stderr).chars().take(512).collect::<String>()
+                ),
+            ));
+        }
+        Ok(())
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Ledger> {
@@ -387,6 +477,9 @@ pub fn routes<S: Clone + Send + Sync + 'static>(own: Arc<OwnHost>) -> Router<S> 
         .route("/v1/vms/{id}/snapshot", post(snapshot))
         .route("/v1/vms/{id}/files", put(write_file))
         .route("/v1/vms/{id}/exec", post(exec))
+        .route("/v1/vms/{id}/https-proxies", get(list_proxies))
+        .route("/v1/vms/{id}/https-proxies/{hostname}", put(put_proxy).delete(delete_proxy))
+        .route("/v1/features", get(get_features))
         .route("/v1/capacity", get(capacity))
         .route("/v1/templates", get(templates))
         .route("/v1/templates/{name}", put(put_template).delete(delete_template))
@@ -434,6 +527,17 @@ async fn create(State(own): St, Json(b): Json<CreateBody>) -> ApiResult {
         }
         tag.insert(k.clone(), v.to_owned());
     }
+    let edge = if b.https_proxies.is_empty() { None } else { Some(Arc::clone(own.edge()?)) };
+    if b.https_proxies.len() > crate::edge_tls::MAX_PROXIES {
+        return Err(bad(format!("at most {} https_proxies", crate::edge_tls::MAX_PROXIES)));
+    }
+    let mut proxies = BTreeMap::new();
+    for p in &b.https_proxies {
+        p.validate().map_err(bad)?;
+        if proxies.insert(p.hostname.as_str(), p.destination.as_str()).is_some() {
+            return Err(bad(format!("{} is in https_proxies twice", p.hostname)));
+        }
+    }
     let key = digest(&CreateKey {
         template_id: &b.template_id,
         vcpus: b.vcpus,
@@ -441,6 +545,7 @@ async fn create(State(own): St, Json(b): Json<CreateBody>) -> ApiResult {
         disk_gib: b.disk_gib,
         name: &b.name,
         tag: &tag,
+        https_proxies: proxies,
     });
     let _creating = {
         if let Some(r) = own.seen(&b.request_id, Verb::Create, &key)? {
@@ -490,6 +595,22 @@ async fn create(State(own): St, Json(b): Json<CreateBody>) -> ApiResult {
         ..CreateRequest::default()
     };
     let (m, _timing) = own.host.fork(&sid, req).await?;
+    if let Some(edge) = edge {
+        let applied = async {
+            for p in b.https_proxies {
+                edge.put(&m.id, p).map_err(|e| backend(anyhow::anyhow!(e)))?;
+            }
+            own.sync_edge(&edge, &m.id).await
+        }
+        .await;
+        if let Err(e) = applied {
+            // Not half-made: the create fails whole and a retry makes a fresh VM.
+            let _ = edge.steer(&Slot { n: m.slot }, false).await;
+            let _ = edge.forget(&m.id);
+            let _ = own.host.delete(&m.id).await;
+            return Err(e);
+        }
+    }
     let r = Record {
         request_id: b.request_id,
         verb: Verb::Create,
@@ -622,6 +743,11 @@ async fn remove(State(own): St, Path(id): Path<String>, b: Option<Json<PowerBody
         Ok(()) | Err(VmdError::MachineNotFound) => {}
         Err(e) => return Err(e.into()),
     }
+    if let Some(edge) = own.edge.get() {
+        // The slot goes back to the pool: the next VM in it must not inherit the steering.
+        let _ = edge.steer(&Slot { n: m.slot }, false).await;
+        edge.forget(&id).map_err(backend)?;
+    }
     let r = Record {
         request_id,
         verb: Verb::Delete,
@@ -705,6 +831,51 @@ async fn exec(State(own): St, Path(id): Path<String>, Json(b): Json<ExecBody>) -
         "stderr_b64": B64.encode(stderr),
     }))
     .into_response())
+}
+
+async fn get_features(State(own): St) -> ApiResult {
+    Ok(Json(json!({"features": features(&own)})).into_response())
+}
+
+async fn list_proxies(State(own): St, Path(id): Path<String>) -> ApiResult {
+    let edge = own.edge()?;
+    own.host.get(&id).map_err(|_| not_found())?;
+    Ok(Json(json!({"vm_id": id, "hostnames": edge.hostnames(&id)})).into_response())
+}
+
+async fn put_proxy(
+    State(own): St,
+    Path((id, hostname)): Path<(String, String)>,
+    Json(b): Json<ProxyBody>,
+) -> ApiResult {
+    let edge = Arc::clone(own.edge()?);
+    own.host.get(&id).map_err(|_| not_found())?;
+    let rule =
+        HttpsProxy { hostname: hostname.clone(), destination: b.destination, headers: b.headers };
+    let new_name = edge.rule(&id, &hostname).is_none();
+    edge.put(&id, rule).map_err(bad)?;
+    // A replaced rule applies on the next request; a new name needs the guest's /etc/hosts.
+    if new_name {
+        own.sync_edge(&edge, &id).await?;
+    }
+    Ok(Json(json!({"vm_id": id, "hostname": hostname})).into_response())
+}
+
+async fn delete_proxy(State(own): St, Path((id, hostname)): Path<(String, String)>) -> ApiResult {
+    let edge = Arc::clone(own.edge()?);
+    own.host.get(&id).map_err(|_| not_found())?;
+    if !edge.remove(&id, &hostname).map_err(|e| backend(anyhow::anyhow!(e)))? {
+        return Err(ApiError(
+            StatusCode::NOT_FOUND,
+            "proxy_not_found",
+            "no such https proxy".into(),
+        ));
+    }
+    // The rule is gone from the proxy already; the guest's /etc/hosts line is tidied best effort.
+    if let Err(e) = own.sync_edge(&edge, &id).await {
+        eprintln!("cmux-vmd edge-tls: vm {id}: tidy the guest after a delete: {}", e.2);
+    }
+    Ok(Json(json!({"vm_id": id, "hostname": hostname})).into_response())
 }
 
 async fn capacity(State(own): St) -> ApiResult {

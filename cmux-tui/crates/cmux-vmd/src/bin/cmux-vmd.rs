@@ -3,7 +3,7 @@
 //! ```text
 //! cmux-vmd --listen 127.0.0.1:7070 --token-file /etc/cmux-vmd/token \
 //!          [--root /var/lib/cmux-vmd] [--firecracker /usr/local/bin/firecracker] \
-//!          [--image default] [--vcpus 2] [--mem-mib 1024] [--dns 1.1.1.1] [--warm-slots 8] [--max-mem-mib N] [--idle-pause-seconds N] [--no-ipv6] [--pause-to-disk] [--no-evict-paused]
+//!          [--image default] [--vcpus 2] [--mem-mib 1024] [--dns 1.1.1.1] [--warm-slots 8] [--max-mem-mib N] [--idle-pause-seconds N] [--no-ipv6] [--pause-to-disk] [--no-evict-paused] [--edge-tls-port N]
 //! ```
 
 use std::path::PathBuf;
@@ -16,6 +16,8 @@ async fn main() -> Result<()> {
     let mut cfg = Config::default();
     let mut listen = "127.0.0.1:7070".to_owned();
     let mut token_file: Option<PathBuf> = None;
+    // TLS edge rules (cmux_vmd::edge_tls): off unless a port is given.
+    let mut edge_tls_port: Option<u16> = None;
     let mut args = std::env::args().skip(1);
     while let Some(flag) = args.next() {
         if flag == "--no-ipv6" {
@@ -34,7 +36,7 @@ async fn main() -> Result<()> {
         }
         if flag == "-h" || flag == "--help" {
             println!(
-                "usage: cmux-vmd --listen ADDR --token-file PATH [--root DIR] [--firecracker PATH] [--image NAME] [--vcpus N] [--mem-mib N] [--dns IP] [--warm-slots N] [--max-mem-mib N] [--idle-pause-seconds N] [--no-ipv6] [--pause-to-disk] [--no-evict-paused]"
+                "usage: cmux-vmd --listen ADDR --token-file PATH [--root DIR] [--firecracker PATH] [--image NAME] [--vcpus N] [--mem-mib N] [--dns IP] [--warm-slots N] [--max-mem-mib N] [--idle-pause-seconds N] [--no-ipv6] [--pause-to-disk] [--no-evict-paused] [--edge-tls-port N]"
             );
             return Ok(());
         }
@@ -50,6 +52,7 @@ async fn main() -> Result<()> {
             "--warm-slots" => cfg.warm_slots = value.parse()?,
             "--max-mem-mib" => cfg.max_mem_mib = value.parse()?,
             "--idle-pause-seconds" => cfg.idle_pause_seconds = value.parse()?,
+            "--edge-tls-port" => edge_tls_port = Some(value.parse()?),
             "--dns" => cfg.dns = value.parse::<std::net::IpAddr>()?.to_string(),
             other => bail!("unknown flag {other}"),
         }
@@ -67,6 +70,22 @@ async fn main() -> Result<()> {
         tokio::net::TcpListener::bind(&listen).await.with_context(|| format!("bind {listen}"))?;
     eprintln!("cmux-vmd: listening on {listen}, {} machines reattached", host.list().len());
     let own = cmux_vmd::ownhost::OwnHost::open(std::sync::Arc::clone(&host)).await?;
+    if let Some(port) = edge_tls_port {
+        use cmux_vmd::edge_tls::{self, Dial, EdgeTls};
+        let upstream =
+            cmux_vault_egress::upstream_tls_from_os().context("load the OS trust store")?;
+        let edge =
+            EdgeTls::open(host.config().root.join("edge-tls"), port, upstream, Dial::Public)?;
+        let edge_listener = edge_tls::bind(port).await?;
+        own.set_edge_tls(std::sync::Arc::clone(&edge)).await?;
+        let owner = edge_tls::host_owner(std::sync::Arc::clone(&host));
+        tokio::spawn(async move {
+            if let Err(e) = edge.serve(edge_listener, owner).await {
+                eprintln!("cmux-vmd edge-tls: listener stopped: {e}");
+            }
+        });
+        eprintln!("cmux-vmd: TLS edge rules on :{port}");
+    }
     axum::serve(listener, cmux_vmd::server::router(host, own, token)).await?;
     Ok(())
 }
