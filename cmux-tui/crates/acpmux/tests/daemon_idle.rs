@@ -243,7 +243,7 @@ fn acpmux_daemon_idle_has_no_periodic_wakeups() {
     write_chats(&daemon_env::home(&dir));
     let socket = dir.join("s.sock");
     let mut child = daemon_env::acpmux(&dir)
-        .args(["daemon", "run", "--memory", "--ready-fd", "1", "--log", "warn"])
+        .args(["daemon", "run", "--memory", "--ready-fd", "1", "--log", "debug"])
         .env("ACPMUX_HOME", &dir)
         .env("ACPMUX_SOCKET", &socket)
         .env("ACPMUX_LOGIN_ENV", "0")
@@ -254,10 +254,25 @@ fn acpmux_daemon_idle_has_no_periodic_wakeups() {
         .unwrap();
     let pid = child.id();
     let stdout = child.stdout.take().unwrap();
-    let ready = BufReader::new(stdout)
-        .lines()
+    let mut lines = BufReader::new(stdout).lines();
+    let ready = lines
+        .by_ref()
         .map_while(Result::ok)
         .find_map(|line| serde_json::from_str::<Value>(&line).ok().filter(|v| v["ready"] == true));
+    let t0 = std::time::Instant::now();
+    let diag = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    {
+        let diag = diag.clone();
+        std::thread::spawn(move || {
+            for line in lines.map_while(Result::ok) {
+                diag.lock().unwrap().push(format!(
+                    "{:>7.3}s {}",
+                    t0.elapsed().as_secs_f64(),
+                    &line[..line.len().min(400)]
+                ));
+            }
+        });
+    }
     if ready.is_none() {
         let _ = child.kill();
         panic!("the daemon exited without a readiness line: {:?}", child.wait());
@@ -323,6 +338,14 @@ fn acpmux_daemon_idle_has_no_periodic_wakeups() {
             "daemon threads that ran in more than {MAX_WINDOWS_A_POOL_RUNS} window: {}",
             periodic.join(", ")
         ));
+    }
+    for line in diag.lock().unwrap().iter() {
+        eprintln!("DIAG {line}");
+    }
+    for (i, t) in threads.iter().enumerate() {
+        let mut v: Vec<_> = t.iter().map(|(id, (n, c))| format!("{n}#{id}={c}")).collect();
+        v.sort();
+        eprintln!("DIAG threads mark {i} at {:.3}s: {}", 0.0, v.join(" "));
     }
     let _ = child.kill();
     let _ = child.wait();
