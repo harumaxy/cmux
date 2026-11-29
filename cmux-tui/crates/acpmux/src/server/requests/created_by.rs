@@ -44,10 +44,22 @@ pub(super) fn routed_ask<'a>(
     who: &'a str,
 ) -> crate::hub::admission::Ask<'a> {
     let meta = mux_meta(params);
-    crate::hub::admission::Ask {
-        route: Some(crate::router_ledger::route_of(meta, conn.origin == Origin::Peer)),
-        route_why: crate::router_ledger::why_of(meta),
-        ..ask(conn, params, who)
+    let mut ask = ask(conn, params, who);
+    ask.ledger.route = Some(crate::router_ledger::route_of(meta, conn.origin == Origin::Peer));
+    ask.ledger.why = crate::router_ledger::why_of(meta);
+    ask
+}
+
+/// What every create's ask carries for the ledger: its connection's origin and, from a proven
+/// peer only, the `createdBy` the forwarding daemon stamped (`hub/created_by.rs`). The route is
+/// `session/new`'s alone ([`routed_ask`]).
+pub(super) fn ledger_ask(conn: &Conn, params: &Value) -> crate::router_ledger::LedgerAsk {
+    crate::router_ledger::LedgerAsk {
+        origin: origin_label(conn.origin),
+        created_by: (conn.origin == Origin::Peer)
+            .then(|| mux_meta(params).and_then(|m| m.get(crate::hub::created_by::FIELD)).cloned())
+            .flatten(),
+        ..Default::default()
     }
 }
 

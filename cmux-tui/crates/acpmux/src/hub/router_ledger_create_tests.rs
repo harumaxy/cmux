@@ -27,10 +27,11 @@ fn ask<'a>(who: &'a str, route: Route, session: &'a str) -> super::admission::As
         waiting: None,
         harness: None,
         caller: Some(session),
-        route: Some(route),
-        route_why: None,
-        origin: "local",
-        created_by: Some(json!({"kind": "agent", "session": session})),
+        ledger: router_ledger::LedgerAsk {
+            route: Some(route),
+            created_by: Some(json!({"kind": "agent", "session": session})),
+            ..Default::default()
+        },
     }
 }
 

@@ -18,10 +18,7 @@ fn the_waiting_note_says_a_machine_is_being_added() {
         waiting: None,
         harness: None,
         caller: None,
-        route: None,
-        route_why: None,
-        origin: "local",
-        created_by: None,
+        ledger: Default::default(),
     };
     let note = waiting_note(&over, &ask);
     assert_eq!(note["scalingUp"], json!(true));
@@ -409,10 +406,7 @@ fn agent_ask(person: bool, force: bool) -> Ask<'static> {
         waiting: None,
         harness: None,
         caller: Some("lane-session"),
-        route: None,
-        route_why: None,
-        origin: "local",
-        created_by: None,
+        ledger: Default::default(),
     }
 }
 

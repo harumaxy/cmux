@@ -75,6 +75,22 @@ impl Route {
     }
 }
 
+/// `acpmux new`'s `_meta.acpmux` for placement and the ledger: a placed start is `autoPlace`
+/// (`hub/admission.rs`); a named machine (`local` too) that placement did
+/// not pick is `pinned` ([`CHOICE_FIELD`]); no `--machine` stays unrouted. `why`: `--why`, else
+/// [`WHY_ENV`], kept when not blank ([`WHY_FIELD`]).
+pub fn stamp(meta: &mut Value, placed: bool, named: bool, why: Option<String>) {
+    if placed {
+        meta[crate::hub::admission::AUTO_PLACE_FIELD] = json!(true);
+    } else if named {
+        meta[CHOICE_FIELD] = json!("pinned");
+    }
+    if let Some(why) = why.or_else(|| std::env::var(WHY_ENV).ok()).filter(|w| !w.trim().is_empty())
+    {
+        meta[WHY_FIELD] = json!(why);
+    }
+}
+
 /// The route of a create from its `_meta.acpmux` (`meta`) and whether a peer daemon forwarded it.
 pub fn route_of(meta: Option<&Value>, from_peer: bool) -> Route {
     let field = |k: &str| meta.and_then(|m| m.get(k));
@@ -107,6 +123,44 @@ pub fn bypass(route: Option<Route>, person: bool, moved: bool, over: bool) -> Op
         Route::Pinned if over => Some("pinned_over_cap"),
         Route::Pinned => None,
     }
+}
+
+/// What a create's admission ask carries for the ledger (`hub::admission::Ask::ledger`); the
+/// default is a create the ledger does not watch (a fork, an aside, a sub-session).
+#[derive(Clone, Debug, Default)]
+pub struct LedgerAsk {
+    /// What placement decided for a `session/new` ([`route_of`]); None: not watched.
+    pub route: Option<Route>,
+    /// The launcher's reason for going around placement ([`why_of`]).
+    pub why: Option<String>,
+    /// The connection's origin (`local`, `web`, `app`, `peer`); empty when not set.
+    pub origin: &'static str,
+    /// From a proven peer, the `createdBy` it stamped.
+    pub created_by: Option<Value>,
+}
+
+/// Records `ask`'s create when it is a bypass ([`bypass`]): `moved`, the placement moved it;
+/// `over`, the host is at or past its cap; `live` and `max`, the host's sessions and cap then.
+pub(crate) fn note(
+    ask: &crate::hub::admission::Ask<'_>,
+    moved: bool,
+    over: bool,
+    live: usize,
+    max: Option<u64>,
+) {
+    let Some(kind) = bypass(ask.ledger.route, ask.person, moved, over) else { return };
+    record(&Bypass {
+        kind,
+        route: ask.ledger.route.unwrap_or(Route::Unrouted),
+        who: ask.who,
+        caller: ask.caller,
+        origin: ask.ledger.origin,
+        created_by: ask.ledger.created_by.as_ref(),
+        name: ask.name.as_deref(),
+        live,
+        max,
+        why: ask.ledger.why.clone(),
+    });
 }
 
 /// One bypass, as [`record`] writes it.

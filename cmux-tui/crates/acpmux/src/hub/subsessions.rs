@@ -592,8 +592,7 @@ impl Hub {
                 who: &who,
                 local: req.local,
                 peers: req.local,
-                // A child's name is made unique before this (`unique_name`).
-                name: None,
+                name: None, // made unique before this (`unique_name`)
                 // A family lives on one daemon: a child starts beside its parent.
                 redirect: false,
                 auto: false,
@@ -601,10 +600,7 @@ impl Hub {
                 harness: Some(harness.clone()),
                 // The parent's lane holds this child (`lane_fanout.rs`).
                 caller: Some(parent.id.as_str()),
-                route: None,
-                route_why: None,
-                origin: "local",
-                created_by: None,
+                ledger: Default::default(),
             })
             .await?;
         // Its worktree is made, and its harness spawns, only in the very folder checked.
