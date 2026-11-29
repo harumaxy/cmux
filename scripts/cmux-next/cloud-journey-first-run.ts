@@ -20,12 +20,16 @@ export const FLOW_AGENTS = [
 const MARK = "@@first-run";
 
 /** The guest command for every flow plus acpmux's own view of each agent's sign-in (`harness login ID --status`). */
+/** The places a machine's agent CLIs live: the login profile's PATH (an exec shell is not a login shell), the person's
+ *  own installs, and the image's launchers in /etc/cmux (web/services/vms/images/devbox/agent-auth.sh). */
+export const AGENT_PATH = 'for f in /etc/profile.d/*.sh; do [ -r "$f" ] && . "$f" >/dev/null 2>&1; done; export PATH="$HOME/.cmux/bin:$HOME/.local/bin:$HOME/.npm-global/bin:$HOME/.bun/bin:/usr/local/bin:$PATH:/etc/cmux"; ';
+
 export function flowCommand(seconds = 20): string {
   const flows = FLOW_AGENTS.map(({ agent, bin, args }) =>
-    `echo "${MARK} flow ${agent}"; if command -v ${bin} >/dev/null 2>&1; then d=$(mktemp -d); (cd "$d" && timeout ${seconds} ${bin} ${args} </dev/null 2>&1 | head -c 6000); echo; echo "${MARK} exit ${agent} $?"; rm -rf "$d"; else echo "${MARK} missing ${agent}"; fi`);
+    `echo "${MARK} flow ${agent}"; b=$(command -v ${bin} 2>/dev/null); if [ -n "$b" ]; then echo "via $b"; d=$(mktemp -d); (cd "$d" && timeout ${seconds} "$b" ${args} </dev/null 2>&1 | head -c 6000); echo; echo "${MARK} exit ${agent} $?"; rm -rf "$d"; else echo "${MARK} missing ${agent}"; fi`);
   const status = ["claude", "codex", "gemini"].map((agent) =>
     `echo "${MARK} status ${agent}"; acpmux harness login ${agent} --status --json 2>&1 | head -c 2000; echo`);
-  return [...flows, ...status, `echo "${MARK} list gemini"; acpmux harness login gemini --list --json 2>&1 | head -c 2000; echo`, `echo "${MARK} end"`].join("; ");
+  return [AGENT_PATH, ...flows, ...status, `echo "${MARK} list gemini"; acpmux harness login gemini --list --json 2>&1 | head -c 2000; echo`, `echo "${MARK} end"`].join("; ").replace("; ; ", "; ");
 }
 
 /** Split the guest's output into the sections `flowCommand` marked. */
@@ -49,7 +53,8 @@ export function sections(stdout: string): Map<string, string> {
 /** Every https URL in `text`, as host and path only: a sign-in URL's query holds its state and code. */
 export function urlHosts(text: string): string[] {
   const seen = new Set<string>();
-  for (const m of text.matchAll(/https:\/\/[^\s"'<>)\]]+/g)) {
+  // A CLI colours its link: an ANSI escape after the URL is not part of it (run 3 read "codex/device%1B[0m").
+  for (const m of text.replace(/\x1b\[[0-9;]*[A-Za-z]/g, " ").matchAll(/https:\/\/[^\s"'<>)\]]+/g)) {
     try {
       const u = new URL(m[0]);
       seen.add(`${u.host}${u.pathname.replace(/\/+$/, "")}`);
@@ -123,15 +128,17 @@ export function flowProblem(stdout: string): string | null {
 }
 
 /** The machine-auth command, tolerant of the flag's place. */
-export const MACHINE_AUTH = "acpmux --json machine-auth 2>/dev/null || acpmux machine-auth --json 2>&1";
+/** Once: it exits non-zero when the machine is not ok (entry.rs machine_auth_not_ok), which is a reading, not a failure. */
+export const MACHINE_AUTH = `${AGENT_PATH}acpmux --json machine-auth 2>/dev/null; echo; echo "${MARK} exit machine-auth $?"`;
 
 export type AuthReading = { holds: string[]; login_files: string[]; credential_env: string[]; raw_keys: string[] };
 
 /** Names only from `machine-auth --json`: which agents hold a credential, the login file names and env names. */
 export function authReading(stdout: string): AuthReading {
-  const start = stdout.indexOf("{");
+  const body = stdout.split(`${MARK} exit`)[0];
+  const start = body.indexOf("{");
   let j: any = {};
-  try { j = JSON.parse(stdout.slice(start)); } catch { /* unread */ }
+  try { j = JSON.parse(body.slice(start, body.lastIndexOf("}") + 1)); } catch { throw new Error(`machine-auth printed no JSON: ${body.trim().slice(0, 200) || "(nothing)"}`); }
   const v = j?.value ?? j;
   const agents: any[] = Array.isArray(v?.agents) ? v.agents : Array.isArray(v) ? v : Object.entries(v?.agents ?? {}).map(([k, a]: [string, any]) => ({ agent: k, ...a }));
   const names = (x: unknown): string[] => Array.isArray(x) ? x.map((e: any) => typeof e === "string" ? e : String(e?.name ?? e?.path ?? e?.file ?? "")).filter(Boolean) : [];
@@ -142,7 +149,11 @@ export function authReading(stdout: string): AuthReading {
     for (const f of names(a?.login_files)) files.push(`${id}:${f.split("/").pop()}`);
     for (const e of names(a?.credential_env)) env.push(`${id}:${e}`);
   }
-  for (const f of names(v?.login_files)) files.push(f.split("/").pop()!);
+  // machine_auth.rs: top-level `login_files` is [{path, agent, kind}] and `credential_env` is [name].
+  if (Array.isArray(v?.login_files)) for (const f of v.login_files) {
+    const p = typeof f === "string" ? f : String(f?.path ?? f?.file ?? "");
+    if (p) files.push(`${typeof f === "object" && f?.agent ? `${f.agent}:` : ""}${p.split("/").pop()}${typeof f === "object" && f?.kind && f.kind !== "file" ? ` (${f.kind})` : ""}`);
+  }
   for (const e of names(v?.credential_env)) env.push(e);
   if (v?.holds_credential === true && !holds.length) holds.push("(machine)");
   return { holds, login_files: files, credential_env: env, raw_keys: Object.keys(v ?? {}).slice(0, 12) };
@@ -156,3 +167,21 @@ export function authDetail(r: AuthReading): string {
 export function forkProblem(r: AuthReading): string | null {
   return r.holds.length || r.login_files.length || r.credential_env.length ? `the fork holds a provider login: ${authDetail(r)}` : null;
 }
+
+/** A fork worth asking again under the same client key: a machine the platform has not seen yet (404), or a fork
+ *  still being made (503 mutation.indeterminate, "retry with the same client key"). */
+export function forkRetryable(status: number, body: unknown): boolean {
+  if (status === 404) return true;
+  const b = body as { code?: unknown; _tag?: unknown } | null;
+  return status === 503 && (b?.code === "mutation.indeterminate" || b?._tag === "MachineUnavailable");
+}
+
+/** G3 against a parent that holds logins: placeholder login files (no token: a fixed marker string) planted on the
+ *  agent VM before its fork, so a fork that copies the disk unscrubbed reads them back. Removed from the parent after. */
+export const PLACEHOLDER = "cmux-journey-placeholder-not-a-token";
+export const PLANT_LOGINS = `mkdir -p "$HOME/.claude" "$HOME/.codex" && umask 077 && ` +
+  `[ ! -e "$HOME/.claude/.credentials.json" ] && [ ! -e "$HOME/.codex/auth.json" ] && ` +
+  `printf '{"claudeAiOauth":{"accessToken":"${PLACEHOLDER}"}}' > "$HOME/.claude/.credentials.json" && ` +
+  `printf '{"tokens":{"access_token":"${PLACEHOLDER}"}}' > "$HOME/.codex/auth.json" && echo planted`;
+/** Only files whose content is the placeholder are removed: a real login the person made is never touched. */
+export const UNPLANT_LOGINS = `for f in "$HOME/.claude/.credentials.json" "$HOME/.codex/auth.json"; do grep -q "${PLACEHOLDER}" "$f" 2>/dev/null && rm -f "$f"; done; echo unplanted`;
