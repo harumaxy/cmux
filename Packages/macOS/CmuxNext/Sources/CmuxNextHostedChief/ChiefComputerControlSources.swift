@@ -42,15 +42,20 @@ extension HomeChiefComputerControlSource {
 
     /// A Cloud machine attached to a Chief on this Mac, whose lease `store` owns. The person's input
     /// goes through the machine's interactive desktop (`openInteractive`), not `send`; that viewer
-    /// reports it through `noteInput`, which keeps their hold.
+    /// reports it through `noteInput`, which keeps their hold. `tookOver` runs once the person holds it
+    /// (the app hides the Chief's agent cursor on the machine's display at once).
     @MainActor
     public static func machine(_ machine: String, store: ChiefComputerControlStore, openInteractive: @escaping () -> Void,
-                               send: ((HomeChiefComputerInput) async throws -> Void)? = nil) -> HomeChiefComputerControlSource {
+                               send: ((HomeChiefComputerInput) async throws -> Void)? = nil,
+                               tookOver: (@MainActor () -> Void)? = nil) -> HomeChiefComputerControlSource {
         let key = ChiefComputerControlStore.Key.machine(machine)
         return HomeChiefComputerControlSource(
             state: { store.state(key) },
             observe: { onChange in store.observe(key, onChange) },
-            takeOver: { _ = try store.perform(.takeOver, machine: machine, byPerson: true) },
+            takeOver: {
+                _ = try store.perform(.takeOver, machine: machine, byPerson: true)
+                tookOver?()
+            },
             handBack: { _ = try store.perform(.handBack, machine: machine, byPerson: true) },
             send: send.map { send in
                 { input in
