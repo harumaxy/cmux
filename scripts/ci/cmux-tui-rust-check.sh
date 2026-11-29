@@ -237,6 +237,9 @@ elif ! git -C "$root" submodule update --init --depth 1 ghostty-next; then
   exit 3
 fi
 cd "$root/cmux-tui"
+echo "diag: RUSTFLAGS was [${RUSTFLAGS:-}] CARGO_ENCODED_RUSTFLAGS was [${CARGO_ENCODED_RUSTFLAGS:-}]"
+unset CARGO_ENCODED_RUSTFLAGS
+export RUSTFLAGS="${RUSTFLAGS:-} --cfg tokio_unstable"
 if [[ -n "$fleet_target_helper" ]]; then
   CARGO_TARGET_DIR="$(fleet_rust_target_dir cmux-tui "" "$PWD")"
   mkdir -p "$CARGO_TARGET_DIR"
