@@ -4402,7 +4402,7 @@ fn repo_is_one_ask_with_its_ref_and_no_other_folder() {
         &["--repo", "o/n", "--cwd", "/w", "-p", "go"][..],
         &["--repo", "o/n", "--no-folder", "-p", "go"],
     ] {
-        assert_eq!(parse_ok(refused).unwrap_err().0, REPO_WITH_FOLDER, "{refused:?}");
+        assert_eq!(parse_ok(refused).unwrap_err().0, repo::REPO_WITH_FOLDER, "{refused:?}");
     }
     assert!(parse_ok(&["--ref", "main", "-p", "go"]).is_err());
     assert!(parse_ok(&["--repo", "nope", "-p", "go"]).is_err());
