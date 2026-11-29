@@ -254,7 +254,9 @@ extension MacScreenHomeView {
             content = MacScreenStack.make(.vertical, spacing: 8, alignment: .leading, [MacScreenHomeParts.note(text), signIn.withBackendLine(actions.signInBackend)])
         case let .list(list):
             let rows = MacScreenStack.make(.vertical, spacing: 0, alignment: .leading)
-            let views = look == .classic ? list.map { classicRow($0, placement: placement) } : quietRows(list, look: look)
+            let views = look == .classic ? list.map { device in
+                reusedRow(RowKey(device: device, state: nil, look: look, placement: placement)) { classicRow(device, placement: placement) }
+            } : quietRows(list, look: look)
             for (index, view) in views.enumerated() {
                 MacScreenStack.addFullWidth(view, to: rows)
                 if index < views.count - 1, colors.borders { MacScreenStack.addFullWidth(rowSeparator(), to: rows) }
@@ -262,6 +264,37 @@ extension MacScreenHomeView {
             content = rows
         }
         return MacScreenHomeParts.section(L.t("macScreen.home.yourDevices", "Your Devices"), content: content)
+    }
+
+    // MARK: Row reuse (Leo 2026-11-29: "i seemed to beachball extremely hard on the scren sharing screen like there were so many hosts")
+
+    /// Everything a device row is drawn from: a row whose key did not change is the same view, kept across builds.
+    /// The theme's colors are not in it (`paint` inks every view after a build); the borders and the type scale are.
+    struct RowKey: Equatable {
+        var device: MacScreenHomeSnapshot.Device
+        /// nil: a classic row (its state is read from `device`).
+        var state: RowState?
+        var look: MacScreenDevicesLook
+        var placement: MacScreenSetupPlacement
+        var borders = true
+        var typeSizes: [CGFloat] = []
+    }
+
+    /// The row of `key` from the last build when its key is the same, else a new one from `make`. A fleet lists
+    /// over a hundred hosts and every presence or permission change rebuilds the page: rebuilding each row's
+    /// stacks and constraints every time blocked the main thread for seconds.
+    func reusedRow(_ key: RowKey, make: () -> NSView) -> NSView {
+        var key = key
+        key.borders = colors.borders
+        key.typeSizes = MacScreenType.sizes
+        let id = key.device.id + "\u{0}" + (key.state.map { "\($0)" } ?? "classic")
+        if let kept = rowCache[id], kept.key == key {
+            rowsUsed[id] = kept
+            return kept.view
+        }
+        let view = make()
+        rowsUsed[id] = (key, view)
+        return view
     }
 
     // MARK: Quiet rows (Leo 2026-11-16: "this needs to shut up")
@@ -292,15 +325,19 @@ extension MacScreenHomeView {
     /// Viewable Macs first, then online ones that are not, then offline ones (folded, listed or counted by `look`).
     private func quietRows(_ list: [MacScreenHomeSnapshot.Device], look: MacScreenDevicesLook) -> [NSView] {
         let order: [RowState] = [.usable, .sharingOff, .blocked, .notViewable]
-        var views = order.flatMap { state in list.filter { Self.rowState($0) == state }.map { quietRow($0, state: state) } }
-        let offline = list.filter { Self.rowState($0) == .offline }
+        let row: (MacScreenHomeSnapshot.Device, RowState) -> NSView = { device, state in
+            self.reusedRow(RowKey(device: device, state: state, look: look, placement: .standard)) { self.quietRow(device, state: state) }
+        }
+        let states = list.map { (device: $0, state: Self.rowState($0)) }
+        var views = order.flatMap { state in states.filter { $0.state == state }.map { row($0.device, state) } }
+        let offline = states.filter { $0.state == .offline }.map(\.device)
         guard !offline.isEmpty else { return views }
         switch look {
         case .quiet:
             views.append(offlineGroupRow(count: offline.count))
-            if offlineExpanded { views += offline.map { quietRow($0, state: .offline) } }
+            if offlineExpanded { views += offline.map { row($0, .offline) } }
         case .offlineLines, .classic:
-            views += offline.map { quietRow($0, state: .offline) }
+            views += offline.map { row($0, .offline) }
         case .onlineOnly:
             let count = MacScreenText(String(format: L.t("macScreen.home.offlineCount", "%d offline"), offline.count),
                                       font: MacScreenType.caption, ink: \.tertiary)
