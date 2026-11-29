@@ -2,10 +2,27 @@ import { createFileRoute, Link } from "@tanstack/react-router"
 import { useRef, useState } from "react"
 import { useLocale } from "../lib/approval-strings"
 import { useLoad } from "../lib/hooks"
-import { canStart, isTransition, keepsKey, listErrorCode, loadMachines, MachinesError, startMachine, type MachineList, type MachineRow, type StartOutcome } from "../lib/machines"
-import { machinesErrorText, machinesText, pauseReasonText, statusText } from "../lib/machines-strings"
+import {
+  actionKey,
+  keepsKey,
+  listErrorCode,
+  loadMachines,
+  loadPlan,
+  loadSnapshots,
+  MachinesError,
+  runAction,
+  type ActionOutcome,
+  type MachineAction,
+  type MachineList,
+  type MutateOp,
+  type PlanView,
+  type ReadOp,
+  type SnapshotRow
+} from "../lib/machines"
+import { machinesErrorText, machinesText } from "../lib/machines-strings"
 import { newKey, setSignedIn, useSignedIn } from "../lib/session"
 import { useTeamApi } from "../lib/team-api"
+import { MachinesView } from "./-machines-view"
 
 export const Route = createFileRoute("/machines")({ component: Machines })
 
@@ -15,10 +32,19 @@ function Machines() {
   return <MachinesPage key={team ?? "personal"} />
 }
 
+interface PanelData {
+  readonly list: MachineList
+  readonly snapshots: Array<SnapshotRow>
+  readonly plan: PlanView | null
+  readonly planError: string | null
+}
+
 /**
- * The team's Cloud machines, with Start on a paused one (#44784): a person wakes a machine from a
- * browser or a phone's browser, without the Mac app. Lists with `cloud.machine.list` and starts
- * with `cloud.machine.start` in the team in the URL, the ops the Mac and the iPhone call.
+ * The AutoCloud user control panel (#44784, then the control panel lane): the team's Cloud machines
+ * with their size, address and use; Start, Pause, Resize, Snapshot, Delete, Archive and delete;
+ * the team's snapshots (restore, delete); and the plan's allocation. Every call is a protocol op
+ * (`cloud.machine.*`, `cloud.snapshot.*`, `cloud.plan.get`) the Mac and the phone send too.
+ * Event-driven: one read on open, one after each action, and Refresh; no timer.
  */
 function MachinesPage() {
   const signedIn = useSignedIn()
@@ -27,18 +53,31 @@ function MachinesPage() {
   const [busy, setBusy] = useState<string | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
-  // A start whose outcome is unknown keeps its idempotency key, so pressing Start again retries it.
+  // An action whose outcome is unknown keeps its idempotency key, so pressing it again retries the same op.
   const keys = useRef(new Map<string, string>())
 
-  const list = useLoad<MachineList>(signedIn ? `machines:${team ?? "personal"}` : null, async () => {
-    try {
-      return await loadMachines(async (op, params) => {
-        const r = await read({ data: { op, params } })
-        return { status: r.status, body: r.body }
-      })
-    } catch (e) {
-      if (e instanceof MachinesError && e.status === 401) setSignedIn(false)
-      throw new Error(e instanceof MachinesError ? machinesErrorText(locale, listErrorCode(e.code)) : String(e))
+  const readOp: ReadOp = async (op, params) => {
+    const r = await read({ data: { op, params } })
+    return { status: r.status, body: r.body }
+  }
+  const mutateOp: MutateOp = async (op, params, idempotencyKey) => {
+    const r = await mutate({ data: { op, params, idempotency_key: idempotencyKey } })
+    return { status: r.status, body: r.body }
+  }
+  const errorText = (e: unknown) => {
+    if (e instanceof MachinesError && e.status === 401) setSignedIn(false)
+    return e instanceof MachinesError ? machinesErrorText(locale, listErrorCode(e.code)) : String(e)
+  }
+
+  const panel = useLoad<PanelData>(signedIn ? `machines:${team ?? "personal"}` : null, async () => {
+    // The list decides the page; snapshots and the plan are extras that may fail on their own.
+    const [list, snapshots, plan] = await Promise.allSettled([loadMachines(readOp), loadSnapshots(readOp), loadPlan(readOp)])
+    if (list.status === "rejected") throw new Error(errorText(list.reason))
+    return {
+      list: list.value,
+      snapshots: snapshots.status === "fulfilled" ? snapshots.value : [],
+      plan: plan.status === "fulfilled" ? plan.value : null,
+      planError: plan.status === "rejected" ? errorText(plan.reason) : null
     }
   })
 
@@ -52,103 +91,52 @@ function MachinesPage() {
   const refresh = () => {
     setFailure(null)
     setNotice(null)
-    list.reload()
+    panel.reload()
   }
 
-  const start = async (machine: MachineRow) => {
-    if (!canStart(machine) || busy || list.loading) return
-    setBusy(machine.id)
+  const act = async (a: MachineAction) => {
+    if (busy || panel.loading) return
+    const k = actionKey(a)
+    setBusy(k)
     setFailure(null)
     setNotice(null)
-    const key = keys.current.get(machine.id) ?? newKey()
-    keys.current.set(machine.id, key)
-    let outcome: StartOutcome | "unreachable"
+    const key = keys.current.get(k) ?? newKey()
+    keys.current.set(k, key)
+    let outcome: ActionOutcome | "unreachable"
     try {
-      outcome = await startMachine(
-        async (op, params, idempotencyKey) => {
-          const r = await mutate({ data: { op, params, idempotency_key: idempotencyKey } })
-          return { status: r.status, body: r.body }
-        },
-        machine,
-        key
-      )
+      outcome = await runAction(mutateOp, a, key)
     } catch {
       outcome = "unreachable"
     }
-    if (!keepsKey(outcome)) keys.current.delete(machine.id)
+    if (!keepsKey(outcome)) keys.current.delete(k)
+    const name = "machine" in a ? (a.machine.name ?? a.machine.id) : (a.snapshot.name ?? a.snapshot.id)
     if (outcome === "unreachable") setFailure(machinesErrorText(locale, "owner.unreachable"))
-    else if (outcome.ok) setNotice(machinesText(locale, "started", { name: machine.name ?? machine.id }))
+    else if (outcome.ok) setNotice(machinesText(locale, `done.${a.kind}`, { name }))
     else {
       if (outcome.status === 401) setSignedIn(false)
       setFailure(machinesErrorText(locale, outcome.code))
     }
     setBusy(null)
-    list.reload()
+    panel.reload()
   }
 
-  const rows = list.data?.rows ?? []
   return (
-    <>
-      <h2>{machinesText(locale, "page.title")}</h2>
-      <p className="muted">{machinesText(locale, "page.intro")}</p>
-      {list.error ? <p className="error">{list.error}</p> : null}
-      {failure ? (
-        <p className="error" role="alert">
-          {failure}
-        </p>
-      ) : null}
-      {notice ? (
-        <p className="muted" role="status">
-          {notice}
-        </p>
-      ) : null}
-      <div className="card">
-        <table>
-          <thead>
-            <tr>
-              <th>{machinesText(locale, "column.machine")}</th>
-              <th>{machinesText(locale, "column.status")}</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((m) => (
-              <tr key={m.id}>
-                <td>
-                  {m.name ?? m.id}
-                  <br />
-                  <code className="muted">{m.id}</code>
-                </td>
-                <td>
-                  {statusText(locale, m.status)}
-                  {m.status === "paused" && m.pauseReason ? <div className="muted">{pauseReasonText(locale, m.pauseReason)}</div> : null}
-                  {(m.status === "failed" || m.status === "paused") && m.error ? <div className="muted">{m.error}</div> : null}
-                </td>
-                <td style={{ whiteSpace: "nowrap" }}>
-                  {canStart(m) ? (
-                    <button disabled={busy !== null || list.loading} aria-busy={busy === m.id} onClick={() => void start(m)}>
-                      {machinesText(locale, busy === m.id ? "action.starting" : "action.start")}
-                    </button>
-                  ) : null}
-                </td>
-              </tr>
-            ))}
-            {list.data && rows.length === 0 ? (
-              <tr>
-                <td colSpan={3} className="muted">
-                  {machinesText(locale, "page.empty")}
-                </td>
-              </tr>
-            ) : null}
-          </tbody>
-        </table>
-        {list.loading ? <p className="muted">{machinesText(locale, "page.loading")}</p> : null}
-      </div>
-      {list.data?.incomplete ? <p className="muted">{machinesText(locale, "page.incomplete")}</p> : null}
-      {rows.some(isTransition) ? <p className="muted">{machinesText(locale, "page.changing")}</p> : null}
-      <button onClick={refresh} disabled={list.loading}>
-        {machinesText(locale, "page.refresh")}
-      </button>
-    </>
+    <MachinesView
+      locale={locale}
+      now={Date.now()}
+      rows={panel.data?.list.rows ?? []}
+      snapshots={panel.data?.snapshots ?? []}
+      plan={panel.data?.plan ?? null}
+      planError={panel.data?.planError ?? null}
+      listError={panel.error ?? null}
+      loading={panel.loading}
+      loaded={panel.data !== undefined}
+      incomplete={panel.data?.list.incomplete ?? false}
+      failure={failure}
+      notice={notice}
+      busy={busy}
+      onAction={(a) => void act(a)}
+      onRefresh={refresh}
+    />
   )
 }
