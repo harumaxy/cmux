@@ -21,6 +21,9 @@ pub const GUEST_AGENT_PORT: u32 = 52;
 /// Largest frame either side accepts (files and exec output ride in frames).
 pub const MAX_FRAME: usize = 256 * 1024 * 1024;
 
+/// A reply frame up to this size is joined with its length prefix into one write.
+const SMALL_FRAME: usize = 64 * 1024;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum GuestRequest {
@@ -175,12 +178,21 @@ pub fn serve_one<C: Read + Write>(
     }
     let frame = serde_json::to_vec(&reply).map_err(io::Error::other)?;
     let len = u32::try_from(frame.len()).map_err(io::Error::other)?;
-    // One buffer for the frame and its body: one write on the socket, not three.
-    let mut out = Vec::with_capacity(4 + frame.len() + body.len());
-    out.extend_from_slice(&len.to_be_bytes());
-    out.extend_from_slice(&frame);
-    out.extend_from_slice(&body);
-    conn.write_all(&out)?;
+    // A small frame goes out with its length in one write. A large one (a base64 reply, several
+    // MB) is written where it lies, as the guest did before raw bodies: a joined copy of it is
+    // the one difference on the flag-off path. A raw body is never copied.
+    if frame.len() <= SMALL_FRAME {
+        let mut head = Vec::with_capacity(4 + frame.len());
+        head.extend_from_slice(&len.to_be_bytes());
+        head.extend_from_slice(&frame);
+        conn.write_all(&head)?;
+    } else {
+        conn.write_all(&len.to_be_bytes())?;
+        conn.write_all(&frame)?;
+    }
+    if !body.is_empty() {
+        conn.write_all(&body)?;
+    }
     conn.flush()
 }
 
