@@ -652,6 +652,17 @@ export function expiresAtMs(v: number): number {
   return v < 1e12 ? v * 1000 : v;
 }
 
+/** A cmux access token with a team claim, signed with the journey's install key: cmux-platform's /v1/machines (a
+ *  fork) takes this, not the Stack session (machines/Auth.ts). It lives 600 s; mint one per use. */
+export async function teamAccessToken(apiOrigin: string, install: { id: string; key: CryptoKey }, userId: string, team: string | undefined, secrets: string[]): Promise<string> {
+  const ch = await http("POST", `${apiOrigin}/v1/auth/challenge`, { user: userId, install: install.id, ...(team ? { team } : {}) }, {});
+  if (ch.status !== 200) throw new Error(`fork token: challenge HTTP ${ch.status} ${short(ch.body)}`);
+  const tok = await http("POST", `${apiOrigin}/v1/auth/token`, { user: userId, install: install.id, nonce: ch.body.nonce, signature: await sign(install.key, `${ch.body.message_prefix}${ch.body.nonce}`) }, {}, 25_000);
+  if (tok.status !== 200 || typeof tok.body.access_token !== "string") throw new Error(`fork token: HTTP ${tok.status} ${short(tok.body.error ?? tok.body)}`);
+  secrets.push(tok.body.access_token);
+  return tok.body.access_token as string;
+}
+
 export class Api {
   bearer = "";
   /** An install token lives ACCESS_TOKEN_TTL_SECONDS (600 s, backend/apps/api/src/auth.ts): a journey that holds one
@@ -7292,15 +7303,7 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
           // and got 401 "a cmux access token with a team claim is required", so every routed side ran here. The
           // journey's install signs one naming the team, fresh for each case (it lives 600 s).
           const forkTeam = api.team ?? scopedTeam ?? install.team;
-          const forkToken = async (): Promise<string> => {
-            const userId = install.user ?? user.id ?? user.user?.id;
-            const ch = await http("POST", `${backend.api}/v1/auth/challenge`, { user: userId, install: install.id, ...(forkTeam ? { team: forkTeam } : {}) }, {});
-            if (ch.status !== 200) throw new Error(`fork token: challenge HTTP ${ch.status} ${short(ch.body)}`);
-            const tok = await http("POST", `${backend.api}/v1/auth/token`, { user: userId, install: install.id, nonce: ch.body.nonce, signature: await sign(install.key, `${ch.body.message_prefix}${ch.body.nonce}`) }, {}, 25_000);
-            if (tok.status !== 200 || typeof tok.body.access_token !== "string") throw new Error(`fork token: HTTP ${tok.status} ${short(tok.body.error ?? tok.body)}`);
-            J.secrets.push(tok.body.access_token);
-            return tok.body.access_token as string;
-          };
+          const forkToken = () => teamAccessToken(backend.api, install, install.user ?? user.id ?? user.user?.id, forkTeam, J.secrets);
           const rows: ReturnType<typeof parseRows> = [];
           for (const name of cases) {
             // A token fresh for each case (it lives 600 s; the fork backend reads it once per run).
