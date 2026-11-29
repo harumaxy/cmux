@@ -1,4 +1,4 @@
-// Settings > Machines: AutoCloud's Share of This Mac (autocloud.localShare), a 1-99% slider under
+// Settings > Cloud (Cloud Workspaces): AutoCloud's Share of This Mac (autocloud.localShare), a 1-99% slider under
 // Auto Places Chats in Cloud (Leo, 2026-11-29: "how much of your existing computer you want
 // autocloud to be allowed to use? say like minimum 1%, maximum 99%?"). It is dimmed and inert while
 // AutoCloud (`cloud.autoCloud`, default off) is off, and a drag writes the whole percent the CLI
@@ -45,25 +45,25 @@ const slider = (rendered: Rendered) =>
   rowElement(rendered.container, KEY).querySelector<HTMLInputElement>('input[type="range"]')!;
 
 test("the slider is inert while AutoCloud is off", async () => {
-  page = await renderPage({ path: "/settings/machines", mock: { values: { "cloud.autoCloud": false } } });
+  page = await renderPage({ path: "/settings/cloud", mock: { values: { "cloud.autoCloud": false } } });
   expect(slider(page).disabled).toBe(true);
 });
 
 test("with AutoCloud on, a drag writes the whole percent once on release", async () => {
-  page = await renderPage({ path: "/settings/machines", mock: { values: { "cloud.autoCloud": true } } });
+  page = await renderPage({ path: "/settings/cloud", mock: { values: { "cloud.autoCloud": true } } });
   const input = slider(page);
   expect(input.disabled).toBe(false);
   expect(input.min).toBe("1");
   expect(input.max).toBe("99");
   expect(input.value).toBe("50");
+  // The shared LocalShareSlider (session info draws the same one), with its whole percent beside it.
+  expect(rowElement(page.container, KEY).querySelector(".local-share-value")?.textContent).toBe("50%");
   await act(async () => {
     Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(input, "30");
     input.dispatchEvent(new window.Event("input", { bubbles: true }));
     input.dispatchEvent(new window.Event("change", { bubbles: true }));
   });
   await settle();
-  const writes = ops(page.provider, "cmux.settings.set").filter(
-    (params) => (params as { key?: string }).key === KEY,
-  );
+  const writes = ops(page.provider, "cmux.settings.set").filter((params) => (params as { key?: string }).key === KEY);
   expect(writes).toEqual([{ key: KEY, value: 30 }]);
 });
