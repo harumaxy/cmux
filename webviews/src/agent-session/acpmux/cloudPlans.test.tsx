@@ -8,7 +8,13 @@ import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { JSDOM } from "jsdom";
 import { CloudStartView } from "./CloudStartView";
-import { currentCloudPlan, readCloudPlanFresh, refreshCloudMachines, setCloudPlanForTest } from "./cloudMachines";
+import {
+  currentCloudPlan,
+  readCloudPlanFresh,
+  refreshCloudMachines,
+  resetPlanRereadForTest,
+  setCloudPlanForTest,
+} from "./cloudMachines";
 import {
   CLOUD_PLAN_IDS,
   CLOUD_PLANS,
@@ -117,6 +123,39 @@ test("the plan of a list reply: only an explicit none holds a send; unknown, act
   await read({ signedIn: true, loaded: true, machines: [], plan: { state: "none" } });
   await refreshCloudMachines(() => Promise.reject(new Error("refused")));
   expect(currentCloudPlan().state).toBe("unknown");
+});
+
+test("a signed-in reply with an unknown plan is read again until the app names the plan, a bounded number of times", async () => {
+  resetPlanRereadForTest([1, 1, 1]);
+  setCloudPlanForTest();
+  resetPlanRereadForTest([1, 1, 1]);
+  const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+  // The app is still loading the account (a cold start, a plan read that failed): unknown twice, then Pro.
+  const replies: unknown[] = [
+    { signedIn: true, loaded: false, machines: [] },
+    { signedIn: true, loaded: true, machines: [], plan: { state: "unknown" } },
+    { signedIn: true, loaded: true, machines: [], plan: { state: "active", id: "pro", max_size: "lg" } },
+  ];
+  let asks = 0;
+  const call = () => Promise.resolve(replies[Math.min(asks++, replies.length - 1)]);
+  await refreshCloudMachines(call);
+  expect(currentCloudPlan().state).toBe("unknown");
+  await pause(40);
+  expect(currentCloudPlan()).toEqual(PRO);
+  expect(asks).toBe(3);
+  // A known plan stops the reads.
+  await pause(20);
+  expect(asks).toBe(3);
+  // Unknown for good: reads stop after the bound. Signed out never reads again.
+  let stuck = 0;
+  await refreshCloudMachines(() => (stuck++, Promise.resolve({ signedIn: true, loaded: true, machines: [] })));
+  await pause(60);
+  expect(stuck).toBe(4);
+  let out = 0;
+  await refreshCloudMachines(() => (out++, Promise.resolve({ signedIn: false })));
+  await pause(20);
+  expect(out).toBe(1);
+  resetPlanRereadForTest();
 });
 
 test("a fresh plan read asks the app past its kept read, and a plain read asked before it never overwrites it", async () => {
