@@ -7,7 +7,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { JSDOM } from "jsdom";
 import { UiProvider } from "../../../ui/UiProvider";
 import { settleReact } from "../../../../test/support/domTeardown";
-import { LocalShareSlider, localShareShown } from "./LocalShareSlider";
+import { LocalShareSlider } from "./LocalShareSlider";
+import { localShareShown } from "./localShareModel";
 
 let dom: JSDOM | undefined;
 let root: Root | undefined;

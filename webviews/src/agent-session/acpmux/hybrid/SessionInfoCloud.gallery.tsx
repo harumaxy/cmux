@@ -134,24 +134,24 @@ export default componentEntry<Props>({
   covers: ["agent-session/acpmux/hybrid/SessionInfoCloud.tsx", "agent-session/acpmux/hybrid/LocalShareSlider.tsx"],
   load: async () => Stage,
   variants: {
-    "share-track": {
-      note: "Chosen: this Mac's share on the reasoning slider's own track, where Remote Control was, its value at the row's end and the two ends named under it.",
-      props: { stage: "auto", slider: "track" },
+    "share-minimal": {
+      note: "Chosen: this Mac's share on the reasoning slider's track in its quiet style, where Remote Control was, the value at the row's end and the two ends named under it.",
+      props: { stage: "auto", slider: "minimal" },
     },
-    "share-track-high": {
+    "share-minimal-high": {
       note: "The chosen look near the top end: most of the work stays on this Mac.",
-      props: { stage: "auto", slider: "track", share: 90 },
+      props: { stage: "auto", slider: "minimal", share: 90 },
     },
-    "share-track-locked": {
+    "share-minimal-locked": {
       note: "The chosen look without a plan: dull and still, the row's end opens the plan's setup.",
-      props: { stage: "auto", slider: "track", locked: true },
+      props: { stage: "auto", slider: "minimal", locked: true },
     },
-    "share-thin": {
-      note: "Alternative: one line, a hairline track between the name and the value. Compact, but the ends are unnamed, so it does not say what the other side is.",
-      props: { stage: "auto", slider: "thin" },
+    "share-reasoning": {
+      note: "Alternative: the reasoning slider exactly, its large ringed thumb. One look with the model menu, but tall for a list row.",
+      props: { stage: "auto", slider: "reasoning" },
     },
     "share-split": {
-      note: "Alternative: a bar in two parts, this Mac's and Cloud's, each with its number. Says both sides, reads heavier than the popover's other rows.",
+      note: "Alternative: the track in two parts, this Mac's and Cloud's, each with its number. Says both sides; no thumb to grab.",
       props: { stage: "auto", slider: "split", share: 30 },
     },
     "info-where": {
