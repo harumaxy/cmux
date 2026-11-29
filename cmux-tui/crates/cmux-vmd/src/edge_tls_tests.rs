@@ -232,7 +232,7 @@ async fn rig() -> Rig {
 async fn get(rig: &Rig, at: SocketAddr, sni: &str, extra: &str) -> Result<String, String> {
     let tcp = TcpStream::connect(at).await.map_err(|e| e.to_string())?;
     let name = ServerName::try_from(sni.to_owned()).unwrap();
-    let mut tls = tokio_rustls::TlsConnector::from(Arc::clone(&rig.client))
+    let mut tls = TlsConnector::from(Arc::clone(&rig.client))
         .connect(name, tcp)
         .await
         .map_err(|e| format!("tls: {e}"))?;
@@ -277,7 +277,7 @@ async fn injects_strips_and_serves_only_the_slots_own_names() {
 
     // A Host other than the connection's name is refused, not forwarded with the header.
     let tcp = TcpStream::connect(rig.a).await.unwrap();
-    let mut tls = tokio_rustls::TlsConnector::from(Arc::clone(&rig.client))
+    let mut tls = TlsConnector::from(Arc::clone(&rig.client))
         .connect(ServerName::try_from("api.example.com").unwrap(), tcp)
         .await
         .unwrap();
