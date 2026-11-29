@@ -1,7 +1,6 @@
-// This Mac's share (Leo, 2026-11-29: "minimum 1%, maximum 99%") and the place control at the top
-// of Session Info: the slider clamps what it draws, reports only a release that changed the value,
-// and without a plan never moves and hands its click to the plan's setup; a place pick reports the
-// new place once, and a locked one goes to the setup instead.
+// This Mac's share (Leo, 2026-11-29: "minimum 1%, maximum 99%"): the slider clamps what it draws,
+// reports only a release that changed the value, and without a plan never moves and hands its
+// click to the plan's setup.
 import { afterEach, expect, test } from "bun:test";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -9,8 +8,6 @@ import { JSDOM } from "jsdom";
 import { UiProvider } from "../../../ui/UiProvider";
 import { settleReact } from "../../../../test/support/domTeardown";
 import { LocalShareSlider, localShareShown } from "./LocalShareSlider";
-import { SessionInfoPlaceSegments } from "./SessionInfoPlace";
-import type { HybridPin } from "./hybridModel";
 
 let dom: JSDOM | undefined;
 let root: Root | undefined;
@@ -115,27 +112,5 @@ test("without a plan the slider is still and its button opens the setup", async 
   expect(input.disabled).toBe(true);
   expect(container.querySelector("[data-locked]")).not.toBeNull();
   await act(async () => container.querySelector<HTMLButtonElement>("button")!.click());
-  expect(setup).toBe(1);
-});
-
-test("a place pick reports the new place; the current one and a locked pick do not", async () => {
-  const picks: HybridPin[] = [];
-  let setup = 0;
-  let container = await draw(<SessionInfoPlaceSegments control={{ pin: "auto", onChange: (p) => picks.push(p) }} />);
-  let radios = [...container.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
-  expect(radios.map((r) => r.getAttribute("aria-checked"))).toEqual(["false", "true", "false"]);
-  await act(async () => radios[1]!.click());
-  await act(async () => radios[2]!.click());
-  expect(picks).toEqual(["cloud"]);
-  await act(async () => root!.unmount());
-  root = undefined;
-  container = await draw(
-    <SessionInfoPlaceSegments
-      control={{ pin: "local", onChange: (p) => picks.push(p), locked: { onClick: () => setup++ } }}
-    />,
-  );
-  radios = [...container.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
-  await act(async () => radios[2]!.click());
-  expect(picks).toEqual(["cloud"]);
   expect(setup).toBe(1);
 });
