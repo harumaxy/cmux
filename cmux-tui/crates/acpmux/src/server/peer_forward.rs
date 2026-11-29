@@ -615,7 +615,7 @@ async fn forward_inner(
         // here first so a bad one is refused by this daemon, not the peer
         // (`prompt_provenance::notice_of`).
         if m == method::SESSION_PROMPT {
-            crate::author::of_prompt(params)?;
+            crate::author::owner_login(crate::author::of_prompt(params)?.as_ref())?;
             crate::prompt_provenance::notice_checked(params)?;
         }
         // A prompt that waits for the owner, and the owner's answer to one, go only to a peer

@@ -192,3 +192,26 @@ fn a_persons_answer_adds_id_and_name_beside_a_devices() {
         Some(json!({"device": "phone-1", "feedItem": "f-1", "id": "user_1", "name": "Ana"}))
     );
 }
+
+#[test]
+fn owner_only_chats_refuse_a_teammate_but_keep_the_owner_and_held_guests() {
+    let bo = author(&with(json!({"id": "user_42", "name": "Bo"}))).unwrap().unwrap();
+    let driver =
+        author(&with(json!({"id": "guest:k3x9", "name": "Cy", "role": "drive"}))).unwrap().unwrap();
+    let held = author(&with(json!({"id": "guest:k3x9", "name": "Cy"}))).unwrap().unwrap();
+    // Off: everyone runs as before.
+    for who in [None, Some(&bo), Some(&driver), Some(&held)] {
+        assert!(check_owner_login(who, false).is_ok());
+    }
+    // On: the owner and a prompt that waits for the owner pass; a teammate who would drive does not.
+    assert!(check_owner_login(None, true).is_ok());
+    assert!(check_owner_login(Some(&held), true).is_ok());
+    for who in [&bo, &driver] {
+        let error = check_owner_login(Some(who), true).unwrap_err();
+        let data = error.data.clone().unwrap();
+        assert_eq!(data["reason"], OWNER_LOGIN_REASON);
+        assert_eq!(data["status"], 403);
+        assert_eq!(data["message"], OWNER_LOGIN_COPY);
+        assert!(error.message.contains("Start your own Cloud chat"));
+    }
+}

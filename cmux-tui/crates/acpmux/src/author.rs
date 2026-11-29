@@ -197,6 +197,44 @@ pub fn owner_only(params: &Value) -> Result<(), RpcError> {
     Ok(())
 }
 
+/// `machine.chat_owner_login`: under AutoCloud a chat runs on its owner's own sign-in, which is
+/// one person's (the providers' terms: limits assume ordinary, individual usage; an account is
+/// not made available to anyone else). A teammate's prompt that would run without the owner's
+/// approval is refused; one that waits for the owner (a link guest's, `approval: "owner"`)
+/// still goes in, so the chat stays shareable to watch. The teammate drives their own chat on
+/// their own sign-in instead. Gap G5 of hq `docs/findings/2026-11-29-autocloud-first-run-cases.md`.
+pub const OWNER_LOGIN_REASON: &str = "machine.chat_owner_login";
+/// The Cloud's switch for owner-only chats; AutoCloud's switch turns the same rule on here.
+pub const OWNER_ONLY_ENV: &str = "CLOUD_CHATS_OWNER_ONLY";
+/// What the teammate reads.
+pub const OWNER_LOGIN_COPY: &str = "This chat runs on its owner's sign-in, so only the owner's messages run here. Start your own Cloud chat to work on your own sign-in.";
+
+/// Whether this daemon keeps chats to their owner's prompts: AutoCloud's switch
+/// (`cloud.autoCloud`, read from the settings file each call) or `CLOUD_CHATS_OWNER_ONLY=true`.
+pub fn owner_only_chats() -> bool {
+    std::env::var(OWNER_ONLY_ENV).is_ok_and(|v| v.trim() == "true")
+        || crate::placement::auto_cloud_on()
+}
+
+/// [`OWNER_LOGIN_REASON`] for a person's prompt when `owner_only` holds; the owner's own prompt
+/// (no author) and one that waits for the owner pass.
+pub fn check_owner_login(author: Option<&Author>, owner_only: bool) -> Result<(), RpcError> {
+    if owner_only && author.is_some_and(|a| !a.awaits_owner) {
+        return Err(RpcError::invalid_params(format!("{OWNER_LOGIN_REASON}: {OWNER_LOGIN_COPY}"))
+            .with_data(json!({"reason": OWNER_LOGIN_REASON, "status": 403,
+                "message": OWNER_LOGIN_COPY, "action": "start_own_cloud_chat"})));
+    }
+    Ok(())
+}
+
+/// [`check_owner_login`] with this daemon's switch, read only when a person sent the prompt.
+pub fn owner_login(author: Option<&Author>) -> Result<(), RpcError> {
+    match author {
+        Some(a) if !a.awaits_owner => check_owner_login(Some(a), owner_only_chats()),
+        _ => Ok(()),
+    }
+}
+
 fn value_refused(key: &str) -> RpcError {
     let need = match key {
         "name" => format!("1 to {MAX_NAME_CHARS} characters"),

@@ -1922,6 +1922,8 @@ async fn dispatch_method(
             let given_provenance = provenance.is_some();
             // A person's prompt (`author.rs`): the hub stamps who sent it, also for a peer's.
             let author = crate::author::of_prompt(&params)?;
+            // Under AutoCloud only the owner drives their sign-in (`author::owner_login`).
+            crate::author::owner_login(author.as_ref())?;
             // A tool's notice (`prompt_provenance::notice_of`): never a Web client's, and a named
             // sender's message, never the person's, whatever else the prompt says.
             let notice = crate::prompt_provenance::notice_checked(&params)?;
