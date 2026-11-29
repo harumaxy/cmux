@@ -61,7 +61,10 @@ fn the_vms_read_back_is_the_answer() {
     assert!(!ok, "{value}");
     assert_eq!(
         lines("vm_a", &rows),
-        ["claude: signed out of vm_a", "codex: NOT signed out of vm_a: codex is still signed in here"]
+        [
+            "claude: signed out of vm_a",
+            "codex: NOT signed out of vm_a: codex is still signed in here"
+        ]
     );
 }
 
@@ -76,7 +79,8 @@ fn every_agent_signed_out_is_ok() {
 #[test]
 fn no_report_is_never_signed_out() {
     // An unreachable VM, and a VM whose acpmux has no machine-logout yet.
-    for reply in [Err("exec refused".to_owned()), Ok("error: unrecognized subcommand\n".to_owned())] {
+    for reply in [Err("exec refused".to_owned()), Ok("error: unrecognized subcommand\n".to_owned())]
+    {
         let mut vm = FakeVm { reply, ran: vec![] };
         let rows = sign_out(&mut vm, &["claude", "codex"]);
         assert_eq!(rows.len(), 2);

@@ -84,7 +84,10 @@ pub(super) fn commands(agents: &[&str]) -> Vec<String> {
 fn rows(agents: &[&str], ran: Result<String, String>) -> Vec<Value> {
     let failed = |why: String| -> Vec<Value> {
         let names = if agents.is_empty() { AGENTS.as_slice() } else { agents };
-        names.iter().map(|a| json!({"provider": a, "signedIn": Value::Null, "error": why})).collect()
+        names
+            .iter()
+            .map(|a| json!({"provider": a, "signedIn": Value::Null, "error": why}))
+            .collect()
     };
     let stdout = match ran {
         Ok(stdout) => stdout,
