@@ -9,6 +9,7 @@
 
 pub mod cmd;
 pub mod fc;
+pub mod fleet;
 pub mod host;
 pub mod net;
 pub mod ownhost;
