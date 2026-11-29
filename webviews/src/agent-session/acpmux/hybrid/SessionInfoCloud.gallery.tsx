@@ -13,11 +13,13 @@ import { SessionInfoPanel } from "../session-info/SessionInfo";
 import { CloudToggle } from "./CloudToggle";
 import { clicked, type HybridLook, type HybridView } from "./hybridModel";
 import type { SessionInfoCloudLook } from "./SessionInfoCloud";
+import { LocalShareSlider, type LocalShareLook } from "./LocalShareSlider";
 
 type Props =
   | { stage: "info"; look: SessionInfoCloudLook; state: "off" | "on" | "waiting"; toggleLook?: HybridLook }
-  | { stage: "sidebar"; mark: "cloud" | "dot" | "word"; look: HybridLook };
-
+  | { stage: "sidebar"; mark: "cloud" | "dot" | "word"; look: HybridLook }
+  // AutoCloud (`cloud.autoCloud`, Leo 2026-11-29): this Mac's share where Remote Control was.
+  | { stage: "auto"; slider: LocalShareLook; share?: number; locked?: boolean };
 const VIEWS: Record<"off" | "on" | "waiting", HybridView> = {
   off: { lit: false, pin: "auto", at: "local", used: 1, total: 3 },
   on: { lit: true, pin: "auto", at: "local", used: 2, total: 3 },
@@ -47,6 +49,30 @@ function Info({ look, state, toggleLook }: Extract<Props, { stage: "info" }>) {
           }}
           cloudLook={look}
           cloudToggleLook={toggleLook}
+        />
+      </SessionInfoPanel>
+    </div>
+  );
+}
+
+function Auto({ slider, share = 40, locked = false }: Extract<Props, { stage: "auto" }>) {
+  const [value, setValue] = useState(share);
+  const lock = locked ? { onClick: () => undefined } : undefined;
+  return (
+    <div className="acpmux-shell" style={{ height: "100%" }}>
+      <SessionInfoPanel width={300} placement="overlay">
+        <EnvironmentSection
+          summary={{
+            sessionId: "hybrid-gallery",
+            hostKind: "local",
+            cwd: "/Users/demo/Projects/atlas",
+            branch: "feat/live-view",
+          }}
+          machineName="Studio Mac"
+          repository="demo/atlas"
+          edits={{ additions: 42, deletions: 7 }}
+          onOpenChanges={() => undefined}
+          inRemoteControl={<LocalShareSlider control={{ value, onCommit: setValue, locked: lock }} look={slider} />}
         />
       </SessionInfoPanel>
     </div>
@@ -94,6 +120,7 @@ function Sidebar({ mark, look }: Extract<Props, { stage: "sidebar" }>) {
 }
 
 function Stage(props: Props) {
+  if (props.stage === "auto") return <Auto {...props} />;
   return props.stage === "info" ? <Info {...props} /> : <Sidebar {...props} />;
 }
 
@@ -104,9 +131,29 @@ export default componentEntry<Props>({
   pane: true,
   height: 300,
   widths: { narrow: 320, normal: 420 },
-  covers: ["agent-session/acpmux/hybrid/SessionInfoCloud.tsx"],
+  covers: ["agent-session/acpmux/hybrid/SessionInfoCloud.tsx", "agent-session/acpmux/hybrid/LocalShareSlider.tsx"],
   load: async () => Stage,
   variants: {
+    "share-minimal": {
+      note: "Chosen: this Mac's share on the reasoning slider's track in its quiet style, where Remote Control was, the value at the row's end and the two ends named under it.",
+      props: { stage: "auto", slider: "minimal" },
+    },
+    "share-minimal-high": {
+      note: "The chosen look near the top end: most of the work stays on this Mac.",
+      props: { stage: "auto", slider: "minimal", share: 90 },
+    },
+    "share-minimal-locked": {
+      note: "The chosen look without a plan: dull and still, the row's end opens the plan's setup.",
+      props: { stage: "auto", slider: "minimal", locked: true },
+    },
+    "share-reasoning": {
+      note: "Alternative: the reasoning slider exactly, its large ringed thumb. One look with the model menu, but tall for a list row.",
+      props: { stage: "auto", slider: "reasoning" },
+    },
+    "share-split": {
+      note: "Alternative: the track in two parts, this Mac's and Cloud's, each with its number. Says both sides; no thumb to grab.",
+      props: { stage: "auto", slider: "split", share: 30 },
+    },
     "info-where": {
       note: "Chosen: Keep Running as a switch where Remote Control was, with the plan's slots, and Runs On under it for the two pins (Only in Cloud, Only on This Mac).",
       props: { stage: "info", look: "where", state: "off" },
