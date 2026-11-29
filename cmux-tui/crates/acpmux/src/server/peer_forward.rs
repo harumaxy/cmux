@@ -620,19 +620,10 @@ async fn forward_inner(
         }
         // A prompt that waits for the owner, and the owner's answer to one, go only to a peer
         // that holds it (`hub/queue_approve.rs`): an older one would run it unapproved.
-        // It goes on the link that listed the feature, never on one a reconnect brought since.
-        // With `cloud.autoCloud` on here, every person's prompt waits for the owner wherever the
-        // chat runs (`author::on_owner_login`); the peer reads it from `hold`.
-        let prompt_author = if m == method::SESSION_PROMPT {
-            crate::author::on_owner_login(
-                crate::author::author(params)?,
-                crate::fork_place::enabled,
-            )
-        } else {
-            None
-        };
-        let held = prompt_author.as_ref().is_some_and(|a| a.awaits_owner);
-        let owner_login = prompt_author.as_ref().is_some_and(|a| a.owner_login);
+        // It goes on the link that listed the feature, never on one a reconnect brought since
+        // (and with `cloud.autoCloud` on here, it waits wherever it runs: `author::forward_hold`).
+        let hold = crate::author::forward_hold(m == method::SESSION_PROMPT, params)?;
+        let held = hold.is_some();
         let approval = held || matches!(m, method::MUX_QUEUE_APPROVE | method::MUX_QUEUE_DECLINE);
         if m == method::MUX_DETACH {
             super::view::detach_remote(hub, conn, &id);
@@ -779,14 +770,11 @@ async fn forward_inner(
         super::remote_guard::attest_owner_phone(hub, conn, params, &mut p);
         // A held prompt names its hold to the peer: a link guest's waits with `approval` left
         // off here, which a peer that reads only `approval` would run unapproved.
-        if held
+        if let Some(hold) = hold
             && let Some(author) =
                 p.pointer_mut("/_meta/acpmux/author").and_then(Value::as_object_mut)
         {
-            author.insert("approval".into(), json!(crate::author::APPROVAL_OWNER));
-            if owner_login {
-                author.insert("hold".into(), json!(crate::author::OWNER_LOGIN));
-            }
+            hold.stamp(author);
         }
         if m == method::SESSION_CANCEL {
             super::requests::person_stop::mark(conn, params, &peer, &mut p);

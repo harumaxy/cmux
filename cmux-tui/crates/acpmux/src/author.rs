@@ -126,6 +126,42 @@ pub fn of_person_prompt(params: &Value) -> Result<Option<Author>, RpcError> {
     Ok(on_owner_login(of_prompt(params)?, crate::fork_place::enabled))
 }
 
+/// How a person's prompt forwarded to a peer waits for the owner ([`forward_hold`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ForwardHold {
+    /// It waits because the chat runs on its owner's own sign-in ([`on_owner_login`]).
+    pub owner_login: bool,
+}
+
+impl ForwardHold {
+    /// Name the hold on the forwarded author: `approval`, and `hold` for an owner-login one.
+    pub fn stamp(self, author: &mut serde_json::Map<String, Value>) {
+        author.insert("approval".into(), json!(APPROVAL_OWNER));
+        if self.owner_login {
+            author.insert("hold".into(), json!(OWNER_LOGIN));
+        }
+    }
+}
+
+/// The hold of a `session/prompt` (`prompt` true) on its way to a peer: `None` when it runs
+/// without the owner's approval. This machine's `cloud.autoCloud` holds every person's prompt.
+pub fn forward_hold(prompt: bool, params: &Value) -> Result<Option<ForwardHold>, RpcError> {
+    if !prompt {
+        return Ok(None);
+    }
+    let author = on_owner_login(author(params)?, crate::fork_place::enabled);
+    Ok(author.filter(|a| a.awaits_owner).map(|a| ForwardHold { owner_login: a.owner_login }))
+}
+
+/// A held prompt's accepted answer: `awaitingOwner`, and `ownerLogin` ([`OWNER_LOGIN_HINT`]) when
+/// it waits because the chat runs on its owner's own sign-in.
+pub fn mark_awaiting(accepted: &mut Value, provenance: Option<&Value>) {
+    accepted.set("awaitingOwner", json!(true));
+    if owner_login(provenance) {
+        accepted.set("ownerLogin", json!(OWNER_LOGIN_HINT));
+    }
+}
+
 /// Whether this version of the prompt needs approval, including after restore or a queue edit.
 /// Guest records without a Drive grant (including records from older builds) stay held.
 pub fn awaits_owner(provenance: Option<&Value>) -> bool {

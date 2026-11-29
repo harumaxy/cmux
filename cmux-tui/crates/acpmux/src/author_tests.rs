@@ -236,3 +236,25 @@ fn a_forwarded_owner_login_hold_is_kept_and_a_bad_one_refused() {
     let refused = author(&with(json!({"id": "user_42", "name": "Bo", "hold": "later"})));
     assert!(refused.is_err());
 }
+
+#[test]
+fn a_forwarded_prompt_names_its_hold_and_an_owner_login_one_says_why() {
+    let guest = with(json!({"id": "guest:k3x9", "name": "Cy"}));
+    let hold = forward_hold(true, &guest).unwrap().unwrap();
+    let mut author = serde_json::Map::new();
+    hold.stamp(&mut author);
+    assert_eq!(author.get("approval"), Some(&json!("owner")));
+    assert_eq!(author.get("hold"), None, "a guest's own hold is not the owner-login one");
+    let member = with(json!({"id": "user_42", "name": "Bo", "hold": "owner_login"}));
+    let hold = forward_hold(true, &member).unwrap().unwrap();
+    hold.stamp(&mut author);
+    assert_eq!(author.get("hold"), Some(&json!(OWNER_LOGIN)));
+    assert_eq!(forward_hold(false, &member).unwrap(), None);
+    let mut accepted = json!({});
+    mark_awaiting(
+        &mut accepted,
+        Some(&json!({"kind": PERSON_MESSAGE, "from": "user_42", "hold": OWNER_LOGIN})),
+    );
+    assert_eq!(accepted["awaitingOwner"], true);
+    assert_eq!(accepted["ownerLogin"], OWNER_LOGIN_HINT);
+}
