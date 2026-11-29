@@ -24,13 +24,12 @@ const TOKEN: &str = "subrouter2";
 /// profile is such a wrapper: `claude-coord-cap COORD DENY ~/bin/sr2 claude2
 /// --autocompact N` (leo-workspace machines/harnesses/claude.toml), which a
 /// first-word test missed, so sr2 ran in the sandbox and every remote Claude
-/// turn on cosmic-gray died on "subrouter: mkdir /tmp/sr2-claude2-N: operation
+/// turn on a Mac died on "subrouter: mkdir /tmp/sr2-claude2-N: operation
 /// not permitted" (2026-11-28 23:32Z on). A flag's value (`--settings x/sr2`) is
 /// not a launcher.
 pub(super) fn launcher_at(argv: &[String]) -> Option<usize> {
     argv.iter().enumerate().position(|(i, w)| {
-        crate::sr2_priority::is_sr2_launcher(w)
-            && (i == 0 || !argv[i - 1].starts_with('-'))
+        crate::sr2_priority::is_sr2_launcher(w) && (i == 0 || !argv[i - 1].starts_with('-'))
     })
 }
 
@@ -62,7 +61,9 @@ fn claude_word(word: &str) -> bool {
 /// `--autocompact N` pairs, which sr2 hands Claude Code as they are.
 fn claude_words(words: &[String]) -> bool {
     words.chunks(2).all(|pair| match pair {
-        [flag, n] => flag == "--autocompact" && !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()),
+        [flag, n] => {
+            flag == "--autocompact" && !n.is_empty() && n.chars().all(|c| c.is_ascii_digit())
+        }
         _ => false,
     })
 }
@@ -99,7 +100,9 @@ pub(super) fn sr2_plan(
     ))?;
     // A `claude` profile that is itself a launcher (one Mac's is `sr2 claude2`), or this
     // profile's own wrapper, is not Claude Code.
-    let base = |p: &str| std::path::Path::new(p).file_name().and_then(|n| n.to_str()).unwrap_or(p).to_owned();
+    let base = |p: &str| {
+        std::path::Path::new(p).file_name().and_then(|n| n.to_str()).unwrap_or(p).to_owned()
+    };
     let not_claude = |p: &str| {
         crate::sr2_priority::is_sr2_launcher(p)
             || matches!(base(p).as_str(), "sr" | "claude-sr")
