@@ -229,7 +229,7 @@ impl Hub {
                 from: CLIENT.to_owned(),
                 from_session: None,
                 asker: None,
-                sender: sender_identity.clone().into(),
+                sender: sender_identity.clone(),
                 class,
                 report: false,
                 waited: false,

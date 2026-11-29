@@ -156,7 +156,7 @@ impl Hub {
                     from: from.to_owned(),
                     from_session: None,
                     asker: None,
-                    sender: sender.clone().into(),
+                    sender: sender.clone(),
                     class: PromptClass::Result,
                     report: false,
                     waited: false,

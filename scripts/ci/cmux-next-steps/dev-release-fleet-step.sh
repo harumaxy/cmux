@@ -45,8 +45,14 @@ load_env() {
   done <"$GITHUB_ENV"
 }
 
-# scripts/ci/timeout.sh: GNU timeout, gtimeout or a perl watchdog, so a Mac runner bounds the step the same way.
-timeout_cmd=(bash "$root/scripts/ci/timeout.sh" --kill-after=30)
+if command -v timeout >/dev/null 2>&1; then
+  timeout_cmd=(timeout --kill-after=30)
+elif command -v gtimeout >/dev/null 2>&1; then
+  timeout_cmd=(gtimeout --kill-after=30)
+else
+  # No timeout(1) on this Mac: perl's alarm gives the same bound (exit 142 past it).
+  timeout_cmd=(perl -e 'alarm shift; exec @ARGV or die "exec: $!"')
+fi
 
 results=()
 failed=0
