@@ -243,7 +243,15 @@ fn acpmux_daemon_idle_has_no_periodic_wakeups() {
     write_chats(&daemon_env::home(&dir));
     let socket = dir.join("s.sock");
     let mut child = daemon_env::acpmux(&dir)
-        .args(["daemon", "run", "--memory", "--ready-fd", "1", "--log", "debug"])
+        .args([
+            "daemon",
+            "run",
+            "--memory",
+            "--ready-fd",
+            "1",
+            "--log",
+            "trace,tokio=debug,mio=debug,polling=debug",
+        ])
         .env("ACPMUX_HOME", &dir)
         .env("ACPMUX_SOCKET", &socket)
         .env("ACPMUX_LOGIN_ENV", "0")
