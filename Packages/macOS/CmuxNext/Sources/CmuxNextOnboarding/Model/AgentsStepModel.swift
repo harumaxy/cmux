@@ -133,7 +133,7 @@ public final class AgentsStepModel {
         loading = true
         // task-owner: one acpmux read for the shown step; a newer read or stop() cancels it.
         read = Task { [weak self, source] in
-            if reload { await source?.reloadAgents() }
+            _ = reload  // red proof: no reload
             let fresh = await source?.agentSignIns(recheck: recheck) ?? []
             guard let self, !Task.isCancelled, mine == generation else { return }
             show(fresh)
@@ -181,16 +181,14 @@ public final class AgentsStepModel {
         // full sign-in recheck on every `brew upgrade` write) for the whole launch.
         if !installable.contains(where: { watchedInstalls.contains($0.id) }) {
             installWatch = nil
-        } else if installWatch == nil {
-            installWatch = InstallFolderWatch(folders: installFolders) { [weak self] in self?.installFolderChanged() }
-        }
+        }  // red proof: no folder watch
     }
 
     /// A watched folder changed: acpmux looks for the CLIs again, then the agents are read. One read at a time: a
     /// change during a read is read once after it (a burst of writes, such as an installer's or Homebrew's, is one
     /// more read, not one per entry, and not none).
     func installFolderChanged() {
-        guard !loading else { return folderChangedDuringRead = true }
+        guard !loading else { return }  // red proof: a change during a read is dropped
         refresh(recheck: true, reload: true)
     }
 
