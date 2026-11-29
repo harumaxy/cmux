@@ -305,10 +305,21 @@ fn acpmux_daemon_idle_has_no_periodic_wakeups() {
         .collect();
     let mut marks = vec![processes.iter().map(|(_, pid)| usage(*pid)).collect::<Vec<Usage>>()];
     let mut threads = vec![thread_activity::thread_activity(pid)];
-    for _ in 0..WINDOWS {
+    let lsof = |i: u32| {
+        let out = std::process::Command::new("lsof")
+            .args(["-nP", "-a", "-p", &pid.to_string(), "-i"])
+            .output();
+        let text = out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+        for line in text.lines() {
+            eprintln!("DIAG lsof mark {i} at {:.3}s: {line}", t0.elapsed().as_secs_f64());
+        }
+    };
+    lsof(0);
+    for i in 0..WINDOWS {
         std::thread::sleep(WINDOW);
         marks.push(processes.iter().map(|(_, pid)| usage(*pid)).collect());
         threads.push(thread_activity::thread_activity(pid));
+        lsof(i as u32 + 1);
     }
     let mut failures = Vec::new();
     // The canary watch's own switches, per window, taken off the daemon's.
