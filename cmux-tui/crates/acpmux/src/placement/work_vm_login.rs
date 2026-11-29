@@ -5,10 +5,11 @@
 //! or intermediate Claude.ai credentials or session tokens".
 //!
 //! A run VM ([`super::run_vm`]) is a copy-on-write fork of the agent VM, so its home directory
-//! starts with the agent VM's login files, and a fork restored from memory may still run the
-//! harness processes that hold the login. Before a run VM's command starts, the fork runs
+//! starts with the agent VM's login files. Before a run VM's command starts, the fork runs
 //! [`scrub`] on itself (`acpmux sub-fork-job`, [`super::sub_fork_run::job_main`]): it removes
-//! every [`LOGIN_FILES`] entry under the home and stops every [`HARNESS_PROCESSES`] process. A
+//! every [`LOGIN_FILES`] entry under the home and in a moved config folder. No process is
+//! signalled by name (cmux-next never scans processes): a run VM is a fork of the disk, and the
+//! command's own shell is the only process acpmux starts there. A
 //! scrub that fails answers an error frame before any output, so the caller runs the command on
 //! the agent VM and deletes the fork: never a command on a work VM that still holds a login.
 //!
@@ -23,10 +24,6 @@ use std::path::{Path, PathBuf};
 /// login, Codex's ChatGPT login, Gemini CLI's Google login.
 pub const LOGIN_FILES: &[&str] =
     &[".claude/.credentials.json", ".codex/auth.json", ".gemini/oauth_creds.json"];
-
-/// The harness processes that may hold a login in memory (a fork restored from a memory snapshot
-/// keeps them running).
-pub const HARNESS_PROCESSES: &[&str] = &["claude", "codex", "gemini"];
 
 /// The variables a harness reads a subscription login from. None reaches a work VM: each is held
 /// back by [`super::run_vm_env::dropped`].
@@ -59,12 +56,9 @@ pub struct Scrubbed {
     pub removed: Vec<PathBuf>,
 }
 
-/// Remove `paths` (a missing one is not an error; any other failure is) and stop the harness
-/// processes with `stop`. An `Err` means a login may still be on this machine.
-pub fn scrub_paths(
-    paths: &[PathBuf],
-    stop: impl Fn(&str) -> Result<(), String>,
-) -> Result<Scrubbed, String> {
+/// Remove `paths` (a missing one is not an error; any other failure is). An `Err` means a login
+/// may still be on this machine.
+pub fn scrub_paths(paths: &[PathBuf]) -> Result<Scrubbed, String> {
     let mut done = Scrubbed::default();
     for path in paths {
         match std::fs::remove_file(path) {
@@ -76,37 +70,15 @@ pub fn scrub_paths(
             return Err(format!("{} is still there", path.display()));
         }
     }
-    for process in HARNESS_PROCESSES {
-        stop(process)?;
-    }
     Ok(done)
 }
 
-/// Stop every process of this user named exactly `name` (`pkill -x -u UID NAME`): exit 1 (none
-/// matched) is success.
-#[cfg(unix)]
-fn pkill(name: &str) -> Result<(), String> {
-    let uid = rustix::process::getuid().as_raw().to_string();
-    let status = cmux_process::Command::new("pkill")
-        .args(["-x", "-u", &uid, name])
-        .stdin(cmux_process::Stdio::null())
-        .stdout(cmux_process::Stdio::null())
-        .stderr(cmux_process::Stdio::null())
-        .status()
-        .map_err(|e| format!("pkill {name}: {e}"))?;
-    match status.code() {
-        Some(0 | 1) => Ok(()),
-        other => Err(format!("pkill {name}: exit {other:?}")),
-    }
-}
-
 /// Scrub this machine, the work VM a command is about to run on: this user's home and moved
-/// config folders, and this user's harness processes.
-#[cfg(unix)]
+/// config folders.
 pub fn scrub() -> Result<Scrubbed, String> {
     let home = std::env::var_os("HOME").filter(|h| !h.is_empty()).ok_or("HOME is not set")?;
     let paths = login_paths(Path::new(&home), |k| std::env::var(k).ok());
-    scrub_paths(&paths, pkill)
+    scrub_paths(&paths)
 }
 
 #[cfg(all(test, unix))]
