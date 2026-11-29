@@ -766,6 +766,43 @@ pub(super) fn parse(
     })))
 }
 
+/// `--repo` and `--ref` as one ask: `OWNER/NAME` (`@REF` or `--ref REF`), never with another
+/// folder flag (`folder`), and `--ref` only with `--repo`.
+fn repo_ask(
+    repo: Option<String>,
+    reference: Option<String>,
+    folder: bool,
+) -> Result<Option<(String, Option<String>)>, UsageError> {
+    let Some(repo) = repo else {
+        return match reference {
+            Some(_) => Err(UsageError::new("--ref goes with --repo")),
+            None => Ok(None),
+        };
+    };
+    if folder {
+        return Err(UsageError::new(REPO_WITH_FOLDER));
+    }
+    let (repo, inline) = match repo.split_once('@') {
+        Some((repo, at)) => (repo.to_owned(), Some(at.to_owned())),
+        None => (repo, None),
+    };
+    let reference = match (inline, reference) {
+        (Some(_), Some(_)) => return Err(UsageError::new("give REPO@REF or --ref REF, not both")),
+        (inline, reference) => inline.or(reference).filter(|r| !r.is_empty()),
+    };
+    if !super::chat_cd::plain(&repo) || !repo.contains('/') {
+        return Err(UsageError::new(format!("--repo {repo:?}: OWNER/NAME")));
+    }
+    if reference.as_deref().is_some_and(|r| !super::chat_cd::plain(r)) {
+        return Err(UsageError::new("--ref: a branch, tag or commit"));
+    }
+    Ok(Some((repo, reference)))
+}
+
+/// Refused: `--repo` with another folder.
+pub(super) const REPO_WITH_FOLDER: &str = "--repo starts the chat in a clone of the repository on the machine; not with --cwd, \
+     --from-folder or --no-folder";
+
 /// Refused: `--no-folder` with a folder.
 pub(super) const NO_FOLDER_WITH_FOLDER: &str = "--no-folder starts the chat in a fresh folder of its own on the machine; not with --cwd or \
      --from-folder";
@@ -1930,6 +1967,68 @@ fn steps(
     )
 }
 
+/// `--repo` on a chat that just started and has been sent nothing: the machine's Add repository
+/// clones it into `~/chats/SESSION/NAME`, and the chat goes on in the clone as a new session
+/// (`cmux chat cd SESSION --repo`, chat_cd.rs), so the first prompt runs there. The started session,
+/// empty, is stopped when idle (it stays resumable). `answer` becomes the chat in the clone; `Err` is
+/// the failure, naming the chat that started and the `cmux chat cd` that tries the clone again.
+fn in_clone(
+    runner: &mut dyn Runner,
+    machine_id: &str,
+    session: &str,
+    (repo, reference): &(String, Option<String>),
+    answer: &mut Value,
+    deadline: Deadline,
+) -> Result<String, Outcome> {
+    let cd = super::chat_cd::Cd {
+        session: session.to_owned(),
+        folder: super::chat_cd::Folder::Repo { repo: repo.clone(), reference: reference.clone() },
+        on: Some(format!("vm:{machine_id}")),
+        timeout: deadline.bound(runner, super::chat_cd::DEFAULT_TIMEOUT),
+    };
+    let moved = match super::chat_cd::run(runner, &cd, machine_id) {
+        Ok(moved) => moved,
+        Err(mut error) => {
+            let again = format!(
+                "cmux chat cd {session} --repo {repo}{} --on vm:{machine_id}",
+                reference.as_ref().map_or_else(String::new, |r| format!(" --ref {r}"))
+            );
+            if let Some(map) = error.as_object_mut() {
+                let details = map.entry("details").or_insert_with(|| json!({}));
+                if let Some(details) = details.as_object_mut() {
+                    details.insert("chat".to_owned(), answer.clone());
+                    details.insert("again".to_owned(), json!(again));
+                }
+            }
+            return Err(Outcome::Failed { error, exit: 1 });
+        }
+    };
+    let Some(new) = at(&moved, "session_id").as_str().map(str::to_owned) else {
+        return Err(failed(
+            "chat_cd.fork_failed",
+            "the chat did not go on in the clone",
+            json!({"chat": answer, "answer": moved}),
+            1,
+        ));
+    };
+    // Best effort: the empty first session is stopped only while idle; a failure changes nothing.
+    let _ = exec(
+        runner,
+        machine_id,
+        &format!(
+            "{GUEST_PRELUDE}\"$c\" acp session stop {} --if-idle >/dev/null 2>&1; echo \"@@exit $?\"",
+            shell_quote(session)
+        ),
+    );
+    answer.set("session_id", json!(new));
+    answer.set("started_as", json!(session));
+    answer.set("cwd", at(&moved, "cwd").clone());
+    answer.set("folder", json!("repo"));
+    answer.set("repo", at(&moved, "repo").clone());
+    answer.set("follow_up", follow_ups(machine_id, &new));
+    Ok(new)
+}
+
 /// The answer for a start the app answered `pending` for: where it is stuck, and the same command again to keep
 /// waiting, or a new machine when this one will not come up. A machine a cap failed names the account's machines
 /// and how to make room ([`cap`]). Past the deadline the machine list is not read for the stage.
@@ -2535,6 +2634,54 @@ fn resumed(outcome: Outcome) -> Outcome {
 
 /// A script's `@@name` sections ([`sections`]).
 type Sections = std::collections::HashMap<String, String>;
+
+/// One wait for the turn a send started, inside one `cloud exec` (after [`GUEST_PRELUDE`]), in at most `slice`
+/// seconds, then its `@@history` and `@@last`.
+///
+/// `acp wait` resolves at once while the session is `ready`, and a `--no-wait` send returns before its turn
+/// starts (its delivery runs in the daemon's background), so a plain wait right after the send answered the turn
+/// before it. Until a read showed the sent turn (`seen`), the script first blocks on `acp wait --until running`,
+/// which resolves when the session's next turn is accepted, then waits for its end in what is left of `slice`.
+/// That first wait's output (`@@started`: a status line when it resolved) and exit (`@@startedexit`) tell
+/// [`waited_for_start`] whether the machine's CLI serves it; an older one refuses `--until running` at once and
+/// the caller falls back to pausing between reads. Each `acp wait` blocks on the daemon's events, never a poll.
+pub(super) fn turn_wait_script(session: &str, slice: u64, seen: bool) -> String {
+    if seen {
+        turn_end_script(session, &slice.to_string())
+    } else {
+        format!(
+            "e=$(( $(date +%s) + {slice} )); {}",
+            start_then_end_script(session, &slice.to_string())
+        )
+    }
+}
+
+/// The send's own wait ([`send_prompt`]): [`turn_wait_script`] for a turn not seen yet, ending at the send exec's
+/// `$e`, set by its first command, with `$s` the seconds left of it when the wait starts (at least one).
+fn sent_turn_wait_script(session: &str) -> String {
+    start_then_end_script(session, "\"$s\"")
+}
+
+/// The wait for the sent turn to start in at most `first` seconds, then for its end before `$e`.
+fn start_then_end_script(session: &str, first: &str) -> String {
+    let sid = shell_quote(session);
+    format!(
+        "o=$(\"$c\" acp wait {sid} --timeout {first} --until running 2>/dev/null); \
+         echo \"@@startedexit $?\"; echo @@started; printf '%s\\n' \"$o\" | head -c 512; \
+         s=$(( e - $(date +%s) )); [ \"$s\" -ge 1 ] || s=1; {}",
+        turn_end_script(session, "\"$s\"")
+    )
+}
+
+/// The wait for the turn's end in at most `timeout` seconds, then its `@@history` and `@@last`.
+fn turn_end_script(session: &str, timeout: &str) -> String {
+    let sid = shell_quote(session);
+    format!(
+        "\"$c\" acp wait {sid} --timeout {timeout} >/dev/null 2>&1; \
+         echo \"@@wait $?\"; echo @@history; \"$c\" acp history {sid} --json -n 1 2>&1; \
+         echo @@last; \"$c\" acp last {sid} --json 2>&1; echo \"@@lastexit $?\""
+    )
+}
 
 /// Whether the read's `acp wait --until running` ([`turn_wait_script`]) blocked until a turn was accepted or its
 /// own timeout: it printed the session's status line, or exited 3 (timeout). An older CLI that refuses the state
@@ -3446,11 +3593,6 @@ use refusal::{machine_not_running, machine_unknown, unknown_machine_again};
 mod settings_exec;
 use settings_exec::{apply_settings, settings_script};
 mod chat_name;
-mod repo;
-mod turn_scripts;
-pub(super) use turn_scripts::turn_wait_script;
-use turn_scripts::sent_turn_wait_script;
-use repo::{in_clone, repo_ask};
 pub(super) use chat_name::ChatName;
 use chat_name::{name_refused, name_script, name_tries};
 mod start_fault;
