@@ -46,17 +46,13 @@ function header(error, name) {
 }
 
 // The API call log (scripts/ci/api_call_log/env.sh) names bash, gh, curl and Python calls, but a
-// github-script step runs none of them, so its octokit calls went unnamed. While env.sh's window is
-// open (the same hours: keep LOG_WINDOWS equal to env.sh's, tests/gh_budget_wait_cjs_test.cjs
-// checks), each request this client sends writes one `gh-call` line in sitecustomize.py's format:
+// github-script step runs none of them, so its octokit calls went unnamed. Like env.sh (always on
+// since #67375), each request this client sends writes one `gh-call` line in sitecustomize.py's format:
 // time, workflow, job, X-RateLimit-Resource/Used/Remaining/Reset, then
 // "METHOD /folded/path STATUS [js tok=FP]". FP is 8 hex digits of the token's SHA-256, never the token.
-const LOG_WINDOWS = [[0, 2026112300], [2026112812, 2026112820], [2026112906, 2026112914], [2026112915, 2026113003]];
-
-function logWindowOpen(date = new Date()) {
-  const p = (n) => String(n).padStart(2, '0');
-  const hour = Number(`${date.getUTCFullYear()}${p(date.getUTCMonth() + 1)}${p(date.getUTCDate())}${p(date.getUTCHours())}`);
-  return LOG_WINDOWS.some(([from, to]) => hour >= from && hour < to);
+// API_CALL_LOG=off in the step's env (env.sh's off switch is the repository variable of that name) turns it off.
+function logOn(env = process.env) {
+  return String((env && env.API_CALL_LOG) || '').trim() !== 'off';
 }
 
 function fingerprint(token) {
@@ -172,7 +168,7 @@ function install({ github, core, env = process.env, sleep, now, spare, random = 
   // the hour from 03:55:26Z spent 2,659 calls in 5 minutes and was dry at 12.2 (run 46219794657).
   const spread = intEnv(env, 'GH_BUDGET_WAIT_SPREAD_SECONDS', 300);
   const book = ledger(env, maxTotal);
-  const named = logOpen === undefined ? logWindowOpen() : logOpen;
+  const named = logOpen === undefined ? logOn(env) : logOpen;
   const line = write || ((text) => process.stdout.write(`${text}\n`));
   // github-script's own token is its github-token input (default: the job's GITHUB_TOKEN).
   const tok = fingerprint(env['INPUT_GITHUB-TOKEN'] || env.GITHUB_TOKEN);
@@ -252,4 +248,4 @@ function install({ github, core, env = process.env, sleep, now, spare, random = 
   return github;
 }
 
-module.exports = { install, classify, rateLimitWait, logWindowOpen, callLine, refusedLine, foldPath, LOG_WINDOWS };
+module.exports = { install, classify, rateLimitWait, logOn, callLine, refusedLine, foldPath };
