@@ -536,6 +536,19 @@ async fn ip_batch(script: &str, netns: Option<&str>, force: bool) -> Result<()> 
     Ok(())
 }
 
+/// The namespace's own table: tap0 forwards only the guest's own addresses (a spoofed source
+/// would skip the source NAT and leave the host carrying it), then the guest's source NAT.
+/// Chain names must not be nft keywords (`fwd` is one, and fails the whole script).
+fn ns_table(nif: &str, nip: &str, nip6: &str) -> String {
+    format!(
+        "table inet vmdns {{\n  chain forward {{\n    type filter hook forward priority 0; policy accept;\n    \
+         iifname \"tap0\" ip saddr != {GUEST_IP} drop\n    \
+         iifname \"tap0\" ip6 saddr != {GUEST_IP6} drop\n  }}\n  chain postrouting {{\n    type nat hook postrouting priority 100; policy accept;\n    \
+         oifname \"{nif}\" ip saddr {GUEST_IP} snat ip to {nip}\n    \
+         oifname \"{nif}\" ip6 saddr {GUEST_IP6} snat ip6 to {nip6}\n  }}\n}}\n"
+    )
+}
+
 /// Build `slot`'s namespace, veth pair, tap0 and NAT, then its egress policy.
 pub async fn setup(slot: &Slot, egress: &Egress) -> Result<()> {
     let (ns, hif, nif) = (slot.netns(), slot.host_if(), slot.ns_if());
@@ -562,15 +575,7 @@ pub async fn setup(slot: &Slot, egress: &Egress) -> Result<()> {
          addr add {GATEWAY_IP6}/64 dev tap0 nodad\n\
          link set tap0 up\n"
     );
-    // tap0 forwards only the guest's own addresses; a spoofed source would skip the source NAT
-    // below and leave the host carrying it.
-    let ns_nat = format!(
-        "table inet vmdns {{\n  chain forward {{\n    type filter hook forward priority 0; policy accept;\n    \
-         iifname \"tap0\" ip saddr != {GUEST_IP} drop\n    \
-         iifname \"tap0\" ip6 saddr != {GUEST_IP6} drop\n  }}\n  chain postrouting {{\n    type nat hook postrouting priority 100; policy accept;\n    \
-         oifname \"{nif}\" ip saddr {GUEST_IP} snat ip to {nip}\n    \
-         oifname \"{nif}\" ip6 saddr {GUEST_IP6} snat ip6 to {nip6}\n  }}\n}}\n"
-    );
+    let ns_nat = ns_table(&nif, &nip, &nip6);
     let result = async {
         ip_batch(&host_side, None, false).await?;
         ip_batch(&ns_side, Some(&ns), false).await?;
