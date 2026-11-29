@@ -254,6 +254,14 @@ fn runtime_with(daemon: bool, workers: Option<usize>) -> std::io::Result<tokio::
         // which carry the same name, and a park is the stall watch's beat (`daemon/runtime_stall.rs`).
         builder.on_thread_park(crate::daemon::runtime_stall::parked);
         builder.on_thread_unpark(crate::daemon::runtime_stall::unparked);
+        static DIAG_T0: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        let _ = DIAG_T0.get_or_init(std::time::Instant::now);
+        builder.on_before_task_poll(|meta| {
+            let at = DIAG_T0.get().map_or(0.0, |t| t.elapsed().as_secs_f64());
+            if at > 3.0 {
+                eprintln!("TASKPOLL-DIAG {at:.3}s {} id={:?}", meta.spawned_at(), meta.id());
+            }
+        });
     }
     if let Some(workers) = workers {
         builder.worker_threads(workers);
