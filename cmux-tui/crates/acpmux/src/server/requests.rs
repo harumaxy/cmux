@@ -15,10 +15,10 @@ mod events;
 mod info;
 mod initialize;
 pub(super) use initialize::note_initialize;
-#[path = "requests/mailbox.rs"]
 mod created_by;
 pub(crate) mod last;
 use created_by::{created_by_stamp, creator_launch, routed_ask};
+#[path = "requests/mailbox.rs"]
 mod mailbox;
 pub(super) mod person_stop;
 mod prompt_sender;

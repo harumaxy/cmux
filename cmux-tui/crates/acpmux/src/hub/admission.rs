@@ -1005,5 +1005,8 @@ pub(crate) struct Ask<'a> {
 pub(crate) type Waiting<'a> = Box<dyn Fn(Value) + Send + Sync + 'a>;
 
 #[cfg(test)]
+#[path = "router_ledger_create_tests.rs"]
+mod router_ledger_create_tests;
+#[cfg(test)]
 #[path = "admission_tests.rs"]
 mod tests;
