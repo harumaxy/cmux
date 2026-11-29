@@ -33,7 +33,7 @@ fn put_is_idempotent_conflicts_and_retargets() {
     let (again, changed) =
         put_rule(&mut t, "app.example.dev", &body("vm1", 3000, "p", None), true, true, &mut next)
             .unwrap();
-    assert_eq!((again, changed), (a.clone(), false));
+    assert_eq!((again, changed), (a, false));
     // Another target without the rule's id: conflict.
     assert_eq!(
         put_rule(&mut t, "app.example.dev", &body("vm2", 3000, "p", None), true, true, &mut next),
