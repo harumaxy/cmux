@@ -176,6 +176,11 @@ extension AppServices {
             guard let self, let command = HomeChiefComputerRoute.machineInputCommand(input) else { return }
             let ran = try await cloud.machineAPI.exec(machine, command: command, timeoutMs: 20_000)
             guard ran.exitCode == 0 else { throw ActionFailure(message: ran.stderr) }
+        }, tookOver: { [weak self] in
+            // The Chief no longer acts there: its agent cursor leaves the machine's display now, not after its linger.
+            guard let self else { return }
+            let api = cloud.machineAPI
+            Task { _ = try? await api.exec(machine, command: HomeChiefComputerRoute.machineChiefCursorHideCommand, timeoutMs: 20_000) }
         })
     }
 
