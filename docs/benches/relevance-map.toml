@@ -2920,6 +2920,10 @@ name = "ci:proof-record"
 paths = ["ci/proof-record/**"]
 
 [[unit]]
+name = "ci:steps.d"
+paths = ["ci/steps.d/**"]
+
+[[unit]]
 name = "node:clients/ts/cloud"
 paths = ["clients/ts/cloud/**"]
 tests = ["npm test --prefix clients/ts/cloud"]
@@ -3776,8 +3780,8 @@ dependents = ["cmux-tui", "cmux-tui-lib"]
 [[unit]]
 name = "rust:cmux-daemon-conn-core"
 paths = ["cmux-tui/crates/cmux-daemon-conn-core/**"]
-tests = ["cargo test --manifest-path cmux-tui/Cargo.toml -p cmux-daemon-conn-core", "cargo test --manifest-path cmux-tui/crates/cmux-app-ffi/Cargo.toml -p cmux-app-ffi"]
-dependents = ["cmux-app-ffi"]
+tests = ["cargo test --manifest-path cmux-tui/Cargo.toml -p cmux-daemon-conn-core", "cargo test --manifest-path cmux-tui/crates/cmux-app-ffi/Cargo.toml -p cmux-app-ffi", "cargo test --manifest-path cmux-tui/Cargo.toml -p cmux-tui-lib"]
+dependents = ["cmux-app-ffi", "cmux-tui-lib"]
 
 [[unit]]
 name = "rust:cmux-daemon-launch-core"
@@ -4297,8 +4301,8 @@ dependents = ["cmux-codecs", "cmux-hub-host", "cmux-mobile-host", "cmux-mobile-l
 [[unit]]
 name = "rust:cmux-rd-screen"
 paths = ["cmux-tui/crates/cmux-rd-screen/**"]
-tests = ["cargo test --manifest-path cmux-tui/Cargo.toml -p cmux-rd-screen", "cargo test --manifest-path cmux-tui/crates/cmux-app-ffi/Cargo.toml -p cmux-layout-reducer-ffi", "cargo test --manifest-path cmux-tui/Cargo.toml -p cmux-mobile-ffi -p cmux-rd-screen-ffi", "cargo test --manifest-path cmux-next-ios/rust/Cargo.toml -p cmux-mobile-link-ffi"]
-dependents = ["cmux-layout-reducer-ffi", "cmux-mobile-ffi", "cmux-mobile-link-ffi", "cmux-rd-screen-ffi"]
+tests = ["cargo test --manifest-path cmux-tui/Cargo.toml -p cmux-rd-screen", "cargo test --manifest-path cmux-tui/crates/cmux-app-ffi/Cargo.toml -p cmux-layout-reducer-ffi", "cargo test --manifest-path cmux-tui/Cargo.toml -p cmux-mobile-ffi -p cmux-rd-screen-ffi -p cmux-screen-stream", "cargo test --manifest-path cmux-next-ios/rust/Cargo.toml -p cmux-mobile-link-ffi"]
+dependents = ["cmux-layout-reducer-ffi", "cmux-mobile-ffi", "cmux-mobile-link-ffi", "cmux-rd-screen-ffi", "cmux-screen-stream"]
 
 [[unit]]
 name = "rust:cmux-rd-screen-ffi"
@@ -4370,8 +4374,8 @@ dependents = ["acpmux", "cmux-app-ffi", "cmux-host", "cmux-tui", "cmux-tui-lib"]
 [[unit]]
 name = "rust:cmux-scope"
 paths = ["cmux-tui/crates/cmux-scope/**"]
-tests = ["cargo test --manifest-path cmux-tui/Cargo.toml -p cmux-scope", "cargo test --manifest-path cmux-tui/Cargo.toml -p acpmux -p acpmux-core -p acpmux-tui -p cmux-autocloud -p cmux-build-space -p cmux-egress -p cmux-fault -p cmux-git-cache -p cmux-hop-relay -p cmux-no-checkout -p cmux-tailnet-front -p cmux-tui -p cmux-tui-lib -p cmux-vault-egress"]
-dependents = ["acpmux", "acpmux-core", "acpmux-tui", "cmux-autocloud", "cmux-build-space", "cmux-egress", "cmux-fault", "cmux-git-cache", "cmux-hop-relay", "cmux-no-checkout", "cmux-tailnet-front", "cmux-tui", "cmux-tui-lib", "cmux-vault-egress"]
+tests = ["cargo test --manifest-path cmux-tui/Cargo.toml -p cmux-scope", "cargo test --manifest-path cmux-tui/Cargo.toml -p acpmux -p acpmux-core -p acpmux-tui -p cmux-autocloud -p cmux-build-space -p cmux-egress -p cmux-fault -p cmux-git-cache -p cmux-hop-relay -p cmux-no-checkout -p cmux-remote -p cmux-tailnet-front -p cmux-tui -p cmux-tui-lib -p cmux-vault-egress"]
+dependents = ["acpmux", "acpmux-core", "acpmux-tui", "cmux-autocloud", "cmux-build-space", "cmux-egress", "cmux-fault", "cmux-git-cache", "cmux-hop-relay", "cmux-no-checkout", "cmux-remote", "cmux-tailnet-front", "cmux-tui", "cmux-tui-lib", "cmux-vault-egress"]
 
 [[unit]]
 name = "rust:cmux-screen-stream"
@@ -4735,11 +4739,6 @@ name = "rust:cmux-vm-pool"
 paths = ["cmux-tui/crates/cmux-vm-pool/**"]
 tests = ["cargo test --manifest-path cmux-tui/Cargo.toml -p cmux-vm-pool", "cargo test --manifest-path cmux-tui/Cargo.toml -p cmux-tui -p cmux-tui-lib"]
 dependents = ["cmux-tui", "cmux-tui-lib"]
-
-[[unit]]
-name = "rust:cmux-vmd"
-paths = ["cmux-tui/crates/cmux-vmd/**"]
-tests = ["cargo test --manifest-path cmux-tui/Cargo.toml"]
 
 [[unit]]
 name = "rust:cmux-vnc"
@@ -5794,10 +5793,6 @@ tests = ["npm test --prefix scripts/cmux-next/release"]
 name = "cargo:scripts/cmux-next/rust-change-class"
 paths = ["scripts/cmux-next/rust-change-class/**"]
 tests = ["cargo test --manifest-path scripts/cmux-next/rust-change-class/Cargo.toml"]
-
-[[unit]]
-name = "scripts:cmux-vmd"
-paths = ["scripts/cmux-vmd/**"]
 
 [[unit]]
 name = "scripts:dev-profiles"

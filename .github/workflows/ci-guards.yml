@@ -2296,6 +2296,10 @@ jobs:
         if: ${{ !cancelled() && matrix.group == 'ci' }}
         run: python3 tests/test_cmux_binaries_prune.py
 
+      - name: Validate cmux-vmd internals stay private
+        if: ${{ !cancelled() && matrix.group == 'ci' }}
+        run: python3 tests/test_vmd_stays_private.py
+
       - name: Validate the Actions artifact pruner
         if: ${{ !cancelled() && matrix.group == 'ci' }}
         run: python3 tests/test_actions_artifact_prune.py
