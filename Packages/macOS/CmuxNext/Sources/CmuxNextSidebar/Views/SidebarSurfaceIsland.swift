@@ -194,7 +194,7 @@ final class SidebarIslandParking: NSView {
     override func accessibilityChildren() -> [Any]? { [] }
 }
 
-#if DEBUG
+#if DEBUG || CMUX_BENCH_HOOKS
 extension SidebarViewComponents {
     /// Proofs (`debug.update_surfaces`): opens the staged card's highlights
     /// popover as a hover would; whether it shows.
