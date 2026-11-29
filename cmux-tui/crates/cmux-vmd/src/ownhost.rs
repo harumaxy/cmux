@@ -1033,8 +1033,22 @@ mod tests {
                 disk_gib: 10,
                 name: "n",
                 tag,
+                https_proxies: BTreeMap::new(),
             })
         };
+        // No https_proxies: the key is what it was before the field (replays still match).
+        let empty = BTreeMap::new();
+        let shown = serde_json::to_string(&CreateKey {
+            template_id: "t",
+            vcpus: 2,
+            mem_mib: 4096,
+            disk_gib: 10,
+            name: "n",
+            tag: &empty,
+            https_proxies: BTreeMap::new(),
+        })
+        .unwrap();
+        assert!(!shown.contains("https_proxies"), "{shown}");
         let mut b = BTreeMap::new();
         b.insert("a".to_owned(), "1".to_owned());
         b.insert("b".to_owned(), "2".to_owned());
