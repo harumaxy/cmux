@@ -222,6 +222,12 @@ const OPS: &[(&str, &[&str], &[&str])] = &[
         VM_SELF,
         &["cloud.machine.not_found", "cloud.rate_limited", "validation.invalid"],
     ),
+    // `cmux machine replace` from the agent on a wedged machine: a fresh one from its disk, this one paused.
+    (
+        "cloud.vm.machine.replace",
+        VM_SELF,
+        &["cloud.machine.not_found", "cloud.rate_limited", "validation.invalid"],
+    ),
     // The Native guest receiver (#28947): its network policy read and its
     // lifecycle report, which carries a revision.
     ("cloud.vm.network_policy", VM_SELF, &["cloud.machine.not_found", "cloud.rate_limited"]),
