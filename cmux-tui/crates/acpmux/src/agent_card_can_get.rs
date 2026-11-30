@@ -26,7 +26,7 @@ use serde::Serialize;
 
 /// Whether this build's `cmux` has `cmux machine request`. The placer's PR that adds the command
 /// to `cmux machine --help` (cmux-tui `MACHINE_HELP`) flips it.
-pub const MACHINE_REQUEST_ON_THIS_BUILD: bool = false;
+pub const MACHINE_REQUEST_ON_THIS_BUILD: bool = true;
 
 /// Whether cmux Cloud answers `cmux machine replace` (cmux-platform's `cloud.vm.machine.replace`
 /// handler). The card names the command only once it does.
