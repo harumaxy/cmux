@@ -324,12 +324,8 @@ final class CEFRuntime {
         let gate = initializeAfter
         return Task.detached(priority: priority) { [libraryLoader] in
             if let candidate { CEFFrameworkPrefetch.readBinary(candidate) }
-            // The mark is posted, not awaited: awaiting it put a main-thread turn between the gate's opening and the
-            // map, and the main thread is busiest right then (the first frame's open), so the map began ~106 ms after
-            // the gate opened in the restart-to-chat bench.
-            if let waited = await CEFRuntime.waitOffMain(for: gate) {
-                Task { @MainActor in CEFStartSteps.shared.point("map_waited_first_frame", at: waited) }
-            }
+            // Posted, not awaited: a main-thread turn here held the map behind the first frame's open (CEFRuntime+OffMainGate).
+            if let waited = await CEFRuntime.waitOffMain(for: gate) { CEFRuntime.markOffMain("map_waited_first_frame", at: waited) }
             return libraryLoader(candidate)
         }
     }
@@ -445,26 +441,6 @@ final class CEFRuntime {
         if let error = startError() { throw error }
         if state == .ready { return }
         try finishStart(loaded, prep: read, environment: environment, trigger: trigger)
-    }
-
-    /// ``waitForInitializeGate(_:)`` for the off-main load and prep: returns on the pool as soon as `gate` opens, not
-    /// after a turn of the main thread (the caller's map or reads start at the gate's opening, while the main thread is
-    /// still running the first frame's open); the time it opened when it waited, nil when it was nil or already open.
-    @concurrent nonisolated static func waitOffMain(for gate: FirstFrameGate?) async -> UInt64? {
-        guard let gate else { return nil }
-        let waited = await withCheckedContinuation { (done: CheckedContinuation<Bool, Never>) in
-            Task { @MainActor in
-                if gate.isOpen { done.resume(returning: false) } else { gate.whenOpen { done.resume(returning: true) } }
-            }
-        }
-        return waited ? clock_gettime_nsec_np(CLOCK_UPTIME_RAW) : nil
-    }
-
-    /// Returns once `gate` is open (at once when it is nil or already open); true when it waited.
-    static func waitForInitializeGate(_ gate: FirstFrameGate?) async -> Bool {
-        guard let gate, !gate.isOpen else { return false }
-        await gate.opened()
-        return true
     }
 
     /// Starts mapping the shim and the framework in the background without

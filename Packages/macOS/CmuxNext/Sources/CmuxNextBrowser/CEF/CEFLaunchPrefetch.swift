@@ -78,7 +78,7 @@ public nonisolated final class CEFLaunchPrefetch: Sendable {
     public func initializeGate(_ firstFrame: FirstFrameGate) -> FirstFrameGate? {
         let early = FirstFrameGate()
         let answered = answer.withLock { answer in
-            if answer.restoresPage == nil { answer.openEarly = { Task { @MainActor in early.open() } } }
+            if answer.restoresPage == nil { answer.openEarly = { MainDelivery().run { early.open() } } }
             return answer.restoresPage
         }
         switch answered {

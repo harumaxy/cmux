@@ -55,10 +55,31 @@ struct CEFLaunchPrefetchTests {
         #expect(prefetch.initializeGate(firstFrame) === firstFrame, "a launch with no saved page dropped the first-frame gate")
     }
 
-    /// The engine asked before the lane answered: the base behaviour (the first-frame gate), never a guess.
-    @Test func anUnansweredLaneKeepsTheFirstFrameGate() {
-        let firstFrame = Self.gate()
+    /// The engine asked before the lane answered and the lane then says a page was on screen: the gate it got opens
+    /// then, before the first frame (it was sampled once and kept the first-frame gate, so the map waited for the frame).
+    @Test func aLateSavedPageAnswerOpensTheGateBeforeTheFirstFrame() async {
+        let firstFrame = Self.gate(), hold = DispatchSemaphore(value: 0)
         let prefetch = CEFLaunchPrefetch(locate: { Self.layout }, read: { _ in })
-        #expect(prefetch.initializeGate(firstFrame) === firstFrame)
+        prefetch.start(on: Self.work) { hold.wait(); return true }
+        let gate = prefetch.initializeGate(firstFrame)
+        #expect(gate != nil && gate !== firstFrame && gate?.isOpen == false, "the unanswered gate was not a gate of its own")
+        hold.signal()
+        await Self.drain()
+        await gate?.opened()
+        #expect(gate?.isOpen == true)
+        #expect(!firstFrame.isOpen, "the late answer needed the first frame")
+    }
+
+    /// The engine asked before the lane answered and the lane then says no page: the gate opens with the first frame.
+    @Test func aLateNoPageAnswerKeepsWaitingForTheFirstFrame() async {
+        let firstFrame = Self.gate(), hold = DispatchSemaphore(value: 0)
+        let prefetch = CEFLaunchPrefetch(locate: { Self.layout }, read: { _ in })
+        prefetch.start(on: Self.work) { hold.wait(); return false }
+        let gate = prefetch.initializeGate(firstFrame)
+        hold.signal()
+        await Self.drain()
+        #expect(gate?.isOpen == false, "a launch with no saved page opened the gate before the first frame")
+        firstFrame.open()
+        #expect(gate?.isOpen == true)
     }
 }
