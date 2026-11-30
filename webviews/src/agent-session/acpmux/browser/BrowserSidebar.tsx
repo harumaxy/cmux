@@ -101,7 +101,7 @@ export const BrowserSidebar = memo(function BrowserSidebar({
                         if (chat.local && chat.sessionId) onSelect(chat.sessionId);
                       }}
                     >
-                      <SessionMark icon={session?.icon} agent={session?.harness ?? chat.harness} size={16} tint />
+                      <SessionMark icon={session?.icon} agent={session?.harness ?? chat.harness} size={16} />
                       <span>{title}</span>
                     </button>
                   )}
@@ -126,7 +126,7 @@ export const BrowserSidebar = memo(function BrowserSidebar({
               aria-current={row.sessionId === selected ? "page" : undefined}
               onClick={() => onSelect(row.sessionId)}
             >
-              <SessionMark icon={row.icon} agent={row.harness} size={16} tint />
+              <SessionMark icon={row.icon} agent={row.harness} size={16} />
               <span>{sessionTitle(row, t)}</span>
             </button>
           )}
