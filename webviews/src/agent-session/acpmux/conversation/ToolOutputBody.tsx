@@ -7,7 +7,8 @@ import { experimentArm } from "../../../experiments/experiment";
 import { hoverActions } from "../../../ui/hoverActions.experiment";
 import { outputWraps, useBlockWrap } from "./blockWrap";
 import { Lines, WrapButton } from "./BlockParts";
-import { OUTPUT_SCROLL_BOX, SIDEWAYS_SCROLLER, useSidewaysRef } from "./blockPartsModel";
+import { lineCount, OUTPUT_SCROLL_BOX, SIDEWAYS_SCROLLER, useSidewaysRef } from "./blockPartsModel";
+import { useLineWindow } from "./lineWindow";
 import { CopyButton } from "./CopyButton";
 import { ChevronRight } from "./icons";
 import { Markdown } from "./Markdown";
@@ -26,9 +27,12 @@ function MonoOutput({
   lang,
   viewport,
   shaped,
+  windowed,
 }: {
   text: string;
   cut: boolean;
+  /** In its box, it mounts only the lines in the box's view; off once Find in Chat revealed it. */
+  windowed: boolean;
   lang: ToolResult["lang"];
   viewport: (node: HTMLElement | null) => (() => void) | undefined;
   /** Whether this output wraps until the viewer picks (blockWrap.ts `outputWraps`). */
@@ -37,6 +41,9 @@ function MonoOutput({
   const t = useT();
   const [wrap] = useBlockWrap("output", shaped);
   const sideways = useSidewaysRef<HTMLPreElement>();
+  // In its box, it mounts only the lines in the box's view (lineWindow.ts).
+  const lines = useMemo(() => text.split("\n").length, [text]);
+  const lineWindow = useLineWindow(sideways, lines, windowed, t("handoff.tool_output"), lineCount(text));
   const ref = useCallback(
     (node: HTMLPreElement | null) => {
       sideways.current = node;
@@ -61,7 +68,7 @@ function MonoOutput({
           …{"\n"}
         </span>
       )}
-      {text && <Lines text={text} />}
+      {text && <Lines text={text} lineWindow={windowed ? lineWindow : undefined} />}
     </pre>
   );
 }
@@ -117,7 +124,14 @@ export const ToolOutput = memo(function ToolOutput({
             )}
           </div>
         ) : (
-          <MonoOutput text={shown.shown ?? ""} cut={shown.cut} lang={result.lang} viewport={viewport} shaped={shaped} />
+          <MonoOutput
+            text={shown.shown ?? ""}
+            cut={shown.cut}
+            lang={result.lang}
+            viewport={viewport}
+            shaped={shaped}
+            windowed={!reveal}
+          />
         )}
       </div>
       {markdown && (

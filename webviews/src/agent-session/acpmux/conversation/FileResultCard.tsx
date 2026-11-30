@@ -8,7 +8,7 @@
 // stays one line (ToolRow.tsx). Leo, 2026-11-05: "could we potentially do even better?"; the same web
 // draws it on the Mac and the phone.
 import { cornerAction } from "./cornerActions";
-import { useCallback, useMemo, type ReactNode, type CSSProperties } from "react";
+import { useCallback, useMemo, useRef, type ReactNode, type CSSProperties } from "react";
 import { useT } from "../i18n";
 import { callChipHost } from "../chips/host";
 import { FileKindIcon } from "../chips/FileKindIcon";
@@ -17,6 +17,8 @@ import { useMessageScope } from "../chips/messageScope";
 import { isDeniedPath, pathName } from "../chips/paths";
 import { OUTPUT_SCROLL_BOX } from "./blockPartsModel";
 import { CodeLines } from "./CodeBlock";
+import { highlightsCode } from "./highlightLimits";
+import { useLineWindow } from "./lineWindow";
 // The card is drawn with the diff card's lengths (`.cv-edit-diff`, editDiffBox.ts).
 import { EDIT_DIFF_VARS } from "./editDiffBox";
 import { CopyButton } from "./CopyButton";
@@ -30,10 +32,10 @@ import "./outputScrollBox.css";
 /// matches never mounts more than this; the summary counts all of them.
 const SEARCH_MOUNTED_ROWS = 2_000;
 
-/// `reveal` (Find in Chat revealed the call) needs nothing here: every line is drawn already.
-export function FileResultCard({ id, card }: { id: string; card: FileCard; reveal?: number }) {
+/// `reveal` (Find in Chat revealed the call) mounts every line of a read, so Find reads them all.
+export function FileResultCard({ id, card, reveal = 0 }: { id: string; card: FileCard; reveal?: number }) {
   return card.kind === "read" ? (
-    <ReadCard id={id} read={card.read} />
+    <ReadCard id={id} read={card.read} reveal={reveal} />
   ) : (
     <SearchCard id={id} result={card.result} lines={card.tool === "search"} />
   );
@@ -76,13 +78,28 @@ function HostFileButton({ path, line, className, label, children }: FileButtonPr
   );
 }
 
-function ReadCard({ id, read }: { id: string; read: ReadPeek }) {
+function ReadCard({ id, read, reveal }: { id: string; read: ReadPeek; reveal: number }) {
   const t = useT();
   const lines = read.end - read.start + 1;
-  const box = useScrollBox();
+  const body = useRef<HTMLDivElement | null>(null);
+  const watch = useScrollBox();
+  const box = useCallback(
+    (node: HTMLDivElement | null) => {
+      body.current = node;
+      return watch(node);
+    },
+    [watch],
+  );
+  // Past the highlight limits its lines draw plain: in its box, only those in its view are mounted,
+  // the gutter's numbers with them (lineWindow.ts); every line once Find in Chat revealed it.
+  const lineWindow = useLineWindow(body, lines, !reveal && !highlightsCode(read.code), pathName(read.path));
   const numbers = useMemo(
-    () => Array.from({ length: lines }, (_, index) => read.start + index).join("\n"),
-    [lines, read.start],
+    () =>
+      Array.from(
+        { length: Math.max(0, Math.min(lines, lineWindow.to) - lineWindow.from) },
+        (_, index) => read.start + lineWindow.from + index,
+      ).join("\n"),
+    [lines, read.start, lineWindow.from, lineWindow.to],
   );
   return (
     <div id={id} className="cv-edit-diff cv-filepeek" style={EDIT_DIFF_VARS as CSSProperties}>
@@ -105,10 +122,19 @@ function ReadCard({ id, read }: { id: string; read: ReadPeek }) {
         tabIndex={0}
       >
         <div className="cv-filepeek__code">
-          <pre className="cv-filepeek__gutter" aria-hidden data-find-skip>
+          <pre
+            className="cv-filepeek__gutter"
+            aria-hidden
+            data-find-skip
+            style={
+              lineWindow.before || lineWindow.after
+                ? { paddingTop: lineWindow.before, paddingBottom: lineWindow.after }
+                : undefined
+            }
+          >
             {numbers}
           </pre>
-          <CodeLines code={read.code} path={read.path} />
+          <CodeLines code={read.code} path={read.path} lineWindow={lineWindow} />
         </div>
       </div>
     </div>

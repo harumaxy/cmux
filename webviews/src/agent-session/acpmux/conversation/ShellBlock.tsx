@@ -13,7 +13,8 @@ import { memo, useLayoutEffect, useMemo, useRef, type ReactNode, type RefObject 
 import { useT } from "../i18n";
 import { outputWraps, useBlockWrap } from "./blockWrap";
 import { Lines, WrapButton } from "./BlockParts";
-import { OUTPUT_SCROLL_BOX, SIDEWAYS_SCROLLER, useSidewaysEdge } from "./blockPartsModel";
+import { lineCount, OUTPUT_SCROLL_BOX, SIDEWAYS_SCROLLER, useSidewaysEdge } from "./blockPartsModel";
+import { useLineWindow } from "./lineWindow";
 import { commandFolder } from "./commandFolder";
 import { CopyButton } from "./CopyButton";
 import { menuPartRef } from "./menuParts";
@@ -62,11 +63,16 @@ export function ShellBlock({
   const shown = raw;
   const marked = shown.cut || Boolean(cut && shown.shown);
   // `outputTail` returns a suffix, so keep the source line number alongside it. Without this,
-  // every memoized chunk appears to start at line zero whenever the live 400-line window slides.
+  // every memoized chunk appears to start at line zero whenever the live 400-line lineWindow slides.
   const shownStartLine =
     raw.text && shown.shown && shown.shown !== raw.text
       ? raw.text.slice(0, raw.text.length - shown.shown.length).split("\n").length - 1
       : 0;
+  // Finished and in its box, it mounts only the lines in the box's view (lineWindow.ts); drawn whole
+  // (`whole`) or revealed by Find in Chat, every line.
+  const windowed = !live && !whole && !reveal;
+  const shownLines = useMemo(() => (raw.shown ? raw.shown.split("\n").length : 0), [raw.shown]);
+  const lineWindow = useLineWindow(body, shownLines, windowed, t("shell.label"), lineCount(raw.shown));
   useSidewaysEdge(body);
   // Following first, so the fade reads where the box ends up, not where it was.
   useFollowEnd(body, shown.shown, live && !whole);
@@ -126,7 +132,12 @@ export function ShellBlock({
         )}
         {shown.shown ? (
           <span className="cv-shell__output">
-            <Lines text={shown.shown} windowed={live && !shown.all} startLine={shownStartLine} />
+            <Lines
+              text={shown.shown}
+              windowed={live && !shown.all}
+              startLine={shownStartLine}
+              lineWindow={windowed ? lineWindow : undefined}
+            />
           </span>
         ) : null}
       </pre>
