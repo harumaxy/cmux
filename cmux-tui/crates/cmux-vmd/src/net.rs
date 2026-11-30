@@ -57,7 +57,14 @@ pub struct Limits {
     /// `pool[n % len]`), so untrusted traffic never carries the host's own address. Empty: the
     /// host's address (masquerade).
     pub egress_pool: Vec<Ipv4Addr>,
+    /// Count each machine's new connections to [`POOL_PORTS`] (never dropped), for the mining
+    /// flag (`Config::flag_mining`).
+    pub count_pool: bool,
 }
+
+/// Ports public mining pools commonly serve stratum on. Only counted, never dropped: a hit is
+/// one half of the mining flag (with sustained full CPU), not proof on its own.
+pub const POOL_PORTS: &str = "3333, 4444, 5555, 7777, 8888, 9999, 14444, 45700";
 
 impl Limits {
     pub fn any(&self) -> bool {
@@ -76,6 +83,7 @@ static LIMITS: RwLock<Limits> = RwLock::new(Limits {
     new_conns_per_sec: 0,
     egress_mbit: 0,
     egress_pool: Vec::new(),
+    count_pool: false,
 });
 
 /// The limits [`init_host`] installed.
@@ -93,6 +101,8 @@ pub struct AbuseCounts {
     /// Packets over the bandwidth cap, dropped, and their bytes.
     pub bw_packets: u64,
     pub bw_bytes: u64,
+    /// New connections to mining-pool ports ([`POOL_PORTS`]), counted only, not dropped.
+    pub pool_packets: u64,
 }
 
 /// What a guest may reach. The default reaches nothing.
@@ -180,7 +190,7 @@ impl Slot {
     }
 }
 
-const COUNTER_KINDS: [&str; 3] = ["smtp", "rate", "bw"];
+const COUNTER_KINDS: [&str; 4] = ["smtp", "rate", "bw", "pool"];
 
 /// Kernel command line fragment that addresses the guest (the agent reads the `cmux.*` keys).
 pub fn guest_boot_args(dns: &str) -> String {
@@ -380,6 +390,12 @@ fn egress_rules(slot: &Slot, egress: &Egress, limits: &Limits) -> Result<String>
             "ct state new limit rate over {r}/second burst {} packets counter name {} drop\n    ",
             r.saturating_mul(2),
             slot.counter("rate")
+        );
+    }
+    if limits.count_pool {
+        rules += &format!(
+            "tcp dport {{ {POOL_PORTS} }} ct state new counter name {}\n    ",
+            slot.counter("pool")
         );
     }
     Ok(rules + &allow)
@@ -584,6 +600,7 @@ fn parse_counters(json: &[u8]) -> Result<HashMap<u16, AbuseCounts>> {
             "smtp" => e.smtp_packets = packets,
             "rate" => e.rate_packets = packets,
             "bw" => (e.bw_packets, e.bw_bytes) = (packets, bytes),
+            "pool" => e.pool_packets = packets,
             _ => {}
         }
     }
@@ -859,6 +876,7 @@ mod tests {
             new_conns_per_sec: 50,
             egress_mbit: 100,
             egress_pool: vec!["198.51.100.7".parse().unwrap(), "198.51.100.8".parse().unwrap()],
+            count_pool: true,
         }
     }
 
@@ -872,7 +890,12 @@ mod tests {
             lines[1],
             "ct state new limit rate over 50/second burst 100 packets counter name abuse_rate_m7 drop"
         );
-        assert!(lines[2].starts_with("ip daddr"), "{rules}");
+        // Pool ports are counted with no verdict, so the allow rules still decide.
+        assert_eq!(
+            lines[2],
+            format!("tcp dport {{ {POOL_PORTS} }} ct state new counter name abuse_pool_m7")
+        );
+        assert!(lines[3].starts_with("ip daddr"), "{rules}");
         // A slot that reaches nothing gets no limit rules (it drops everything anyway).
         assert_eq!(egress_rules(&slot, &Egress::None, &all_limits()).unwrap(), "drop");
         assert_eq!(
@@ -909,13 +932,21 @@ mod tests {
             {"counter":{"family":"inet","name":"abuse_smtp_m3","table":"cmux_vmd","packets":4,"bytes":240}},
             {"counter":{"family":"inet","name":"abuse_bw_m3","table":"cmux_vmd","packets":9,"bytes":9000}},
             {"counter":{"family":"inet","name":"abuse_rate_m12","table":"cmux_vmd","packets":2,"bytes":120}},
+            {"counter":{"family":"inet","name":"abuse_pool_m12","table":"cmux_vmd","packets":5,"bytes":300}},
             {"counter":{"family":"inet","name":"other","table":"cmux_vmd","packets":1,"bytes":1}}]}"#;
         let c = parse_counters(json).unwrap();
         assert_eq!(
             c[&3],
-            AbuseCounts { smtp_packets: 4, rate_packets: 0, bw_packets: 9, bw_bytes: 9000 }
+            AbuseCounts {
+                smtp_packets: 4,
+                rate_packets: 0,
+                bw_packets: 9,
+                bw_bytes: 9000,
+                pool_packets: 0
+            }
         );
         assert_eq!(c[&12].rate_packets, 2);
+        assert_eq!(c[&12].pool_packets, 5);
         assert_eq!(c.len(), 2);
     }
 }

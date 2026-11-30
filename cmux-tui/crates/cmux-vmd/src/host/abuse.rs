@@ -3,8 +3,8 @@
 //! nftables rules (`net::Limits`); this is what reads and acts on their counters.
 
 use std::collections::HashMap;
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use serde_json::json;
 
@@ -15,6 +15,114 @@ use crate::net::{self, Slot};
 pub const ABUSE_SWEEP: Duration = Duration::from_secs(10);
 /// Label a quarantined machine carries: why, and who or what cut it off.
 pub const QUARANTINE_LABEL: &str = "cmux.vmd/quarantined";
+
+/// Time between mining samples (`Config::flag_mining`).
+pub const MINING_SAMPLE: Duration = Duration::from_secs(60);
+/// Share of a machine's vCPUs, in percent, a sample must reach to count as busy.
+const BUSY_PERCENT: u128 = 90;
+/// Busy samples in a row, with a pool-port connection, before a machine is flagged.
+const BUSY_SAMPLES: u32 = 10;
+/// The kernel's clock tick rate (USER_HZ), 100 on every Linux build cmux-vmd runs on.
+const TICKS_PER_SEC: u128 = 100;
+
+/// Machines flagged as mining now, by id, with when the flag appeared and why. Report only.
+static MINING: Mutex<Vec<(String, u64, String)>> = Mutex::new(Vec::new());
+
+/// One machine between mining samples.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Track {
+    slot: u16,
+    cpu_ticks: u64,
+    busy_run: u32,
+}
+
+/// Mining-flag state between samples: pure, so tests drive it with made-up readings.
+#[derive(Debug, Default)]
+struct Mining {
+    tracks: HashMap<String, Track>,
+    flags: HashMap<String, (u64, String)>,
+}
+
+/// One running machine's reading: slot, vCPUs, Firecracker CPU ticks, pool-port connections.
+type Reading = (u16, u8, u64, u64);
+
+impl Mining {
+    /// Take one sample `elapsed` after the last. A machine is flagged once its CPU has held
+    /// [`BUSY_PERCENT`] of its vCPUs for [`BUSY_SAMPLES`] samples and it has opened a pool-port
+    /// connection since its chain was built; the flag clears on the first quiet sample. Returns
+    /// the ids newly flagged.
+    fn sample(
+        &mut self,
+        readings: &HashMap<String, Reading>,
+        elapsed: Duration,
+        now_ms: u64,
+    ) -> Vec<String> {
+        self.tracks.retain(|id, _| readings.contains_key(id));
+        self.flags.retain(|id, _| readings.contains_key(id));
+        let mut new = Vec::new();
+        for (id, &(slot, vcpus, cpu_ticks, pool)) in readings {
+            let prev = self.tracks.get(id).copied().filter(|t| t.slot == slot);
+            // A drop means Firecracker restarted (a resume from disk): count from zero.
+            let used = prev.map_or(0, |t| cpu_ticks.checked_sub(t.cpu_ticks).unwrap_or(cpu_ticks));
+            let capacity = TICKS_PER_SEC
+                .saturating_mul(elapsed.as_millis())
+                .saturating_mul(u128::from(vcpus.max(1)))
+                / 1000;
+            let busy = prev.is_some()
+                && capacity > 0
+                && u128::from(used).saturating_mul(100) >= capacity.saturating_mul(BUSY_PERCENT);
+            let busy_run = if busy { prev.map_or(0, |t| t.busy_run).saturating_add(1) } else { 0 };
+            self.tracks.insert(id.clone(), Track { slot, cpu_ticks, busy_run });
+            if busy_run == 0 {
+                self.flags.remove(id);
+            } else if busy_run >= BUSY_SAMPLES && pool > 0 && !self.flags.contains_key(id) {
+                let why = format!(
+                    "CPU at {BUSY_PERCENT}%+ of {vcpus} vCPUs for {busy_run} samples; {pool} pool-port connections"
+                );
+                self.flags.insert(id.clone(), (now_ms, why));
+                new.push(id.clone());
+            }
+        }
+        new
+    }
+}
+
+/// Start the mining sampler when `Config::flag_mining` is on.
+pub(super) fn spawn_mining(host: &Arc<Host>) {
+    if !host.cfg.flag_mining {
+        return;
+    }
+    let weak = Arc::downgrade(host);
+    host.scope.spawn_until_cancelled("mining-flag", async move {
+        let mut tick = tokio::time::interval(MINING_SAMPLE);
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut state = Mining::default();
+        let mut last = Instant::now();
+        loop {
+            tick.tick().await;
+            let Some(host) = weak.upgrade() else { return };
+            let elapsed = last.elapsed();
+            last = Instant::now();
+            host.mining_sample(&mut state, elapsed).await;
+        }
+    });
+}
+
+/// User plus system CPU time of `pid`, in clock ticks, from `/proc/<pid>/stat`. Only ever
+/// called with a Firecracker pid this daemon started and holds (`MachineMeta::pid`).
+fn proc_cpu_ticks(pid: u32) -> Option<u64> {
+    parse_stat(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
+}
+
+fn parse_stat(stat: &str) -> Option<u64> {
+    // The command name (field 2) may hold spaces and parentheses: split after its last ')'.
+    let (_, rest) = stat.rsplit_once(')')?;
+    // utime and stime are fields 14 and 15; `rest` starts at field 3.
+    let mut fields = rest.split_whitespace().skip(11);
+    let utime: u64 = fields.next()?.parse().ok()?;
+    let stime: u64 = fields.next()?.parse().ok()?;
+    utime.checked_add(stime)
+}
 
 /// Start the sweep when a quarantine threshold is set.
 pub(super) fn spawn_sweep(host: &Arc<Host>) {
@@ -34,6 +142,36 @@ pub(super) fn spawn_sweep(host: &Arc<Host>) {
 }
 
 impl Host {
+    /// One mining sample of every running machine; new flags are logged.
+    async fn mining_sample(&self, state: &mut Mining, elapsed: Duration) {
+        let counts = match net::abuse_counters().await {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!("cmux-vmd: mining sample could not read counters: {e:#}");
+                return;
+            }
+        };
+        let readings: HashMap<String, Reading> = self
+            .list()
+            .into_iter()
+            .filter(|m| m.state == super::RunState::Running && m.pid != 0)
+            .filter_map(|m| {
+                let ticks = proc_cpu_ticks(m.pid)?;
+                let pool = counts.get(&m.slot).map_or(0, |c| c.pool_packets);
+                Some((m.id, (m.slot, m.vcpus, ticks, pool)))
+            })
+            .collect();
+        for id in state.sample(&readings, elapsed, now_ms()) {
+            if let Some((_, why)) = state.flags.get(&id) {
+                eprintln!("cmux-vmd: mining flag on {id}: {why}");
+            }
+        }
+        let mut flags: Vec<_> =
+            state.flags.iter().map(|(id, (at, why))| (id.clone(), *at, why.clone())).collect();
+        flags.sort();
+        *MINING.lock().unwrap_or_else(|p| p.into_inner()) = flags;
+    }
+
     /// Cut a machine off the network (every packet to or from it dropped, established flows
     /// too) and label it with `reason`. It keeps running, so its disk and processes can be read
     /// for an abuse report. Survives a daemon restart; [`Host::release`] undoes it.
@@ -79,6 +217,7 @@ impl Host {
     pub async fn abuse(&self) -> Result<serde_json::Value> {
         let counts = net::abuse_counters().await?;
         let limits = net::limits();
+        let mining = MINING.lock().unwrap_or_else(|p| p.into_inner()).clone();
         let machines: Vec<serde_json::Value> = self
             .list()
             .into_iter()
@@ -92,6 +231,8 @@ impl Host {
                     "egress_ip": limits.egress_ip(&slot).map(|ip| ip.to_string()),
                     "quarantined": m.labels.get(QUARANTINE_LABEL),
                     "dropped": counts.get(&m.slot).copied().unwrap_or_default(),
+                    "mining": mining.iter().find(|(id, _, _)| *id == m.id)
+                        .map(|(_, at, why)| json!({"since_ms": at, "detail": why})),
                 })
             })
             .collect();
@@ -103,6 +244,7 @@ impl Host {
                 "egress_pool": limits.egress_pool.iter().map(|ip| ip.to_string()).collect::<Vec<_>>(),
                 "quarantine_smtp": self.cfg.quarantine_smtp,
                 "quarantine_rate": self.cfg.quarantine_rate,
+                "flag_mining": self.cfg.flag_mining,
             },
             "machines": machines,
         }))
@@ -165,6 +307,48 @@ fn sweep_reason(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mining_needs_ten_busy_samples_and_a_pool_connection() {
+        let minute = Duration::from_secs(60);
+        // 2 vCPUs for a minute at 100 ticks/s is 12000 ticks; 95% of that is busy.
+        let busy = 11_400;
+        let read = |ticks: u64, pool: u64| HashMap::from([("m".to_owned(), (3, 2, ticks, pool))]);
+        let mut m = Mining::default();
+        assert!(m.sample(&read(0, 1), minute, 0).is_empty(), "first sight is a baseline");
+        let mut ticks = 0;
+        for i in 1..BUSY_SAMPLES {
+            ticks += busy;
+            assert!(m.sample(&read(ticks, 1), minute, i.into()).is_empty(), "sample {i}");
+        }
+        ticks += busy;
+        assert_eq!(m.sample(&read(ticks, 1), minute, 10), vec!["m".to_owned()]);
+        // Flagged once, not again on the next busy sample.
+        ticks += busy;
+        assert!(m.sample(&read(ticks, 1), minute, 11).is_empty());
+        assert!(m.flags.contains_key("m"));
+        // A quiet sample clears it.
+        ticks += 100;
+        m.sample(&read(ticks, 1), minute, 12);
+        assert!(m.flags.is_empty());
+        // Busy without a pool-port connection is a build, not a miner.
+        let mut m = Mining::default();
+        let mut ticks = 0;
+        for i in 0..=BUSY_SAMPLES + 2 {
+            assert!(m.sample(&read(ticks, 0), minute, i.into()).is_empty());
+            ticks += busy;
+        }
+        // A machine gone from the readings drops out.
+        m.sample(&HashMap::new(), minute, 99);
+        assert!(m.tracks.is_empty());
+    }
+
+    #[test]
+    fn stat_parses_past_a_name_with_spaces_and_parens() {
+        let stat = "4242 (fire cracker (x)) S 1 2 3 4 5 6 7 8 9 10 1234 56 0 0 20 0 1";
+        assert_eq!(parse_stat(stat), Some(1290));
+        assert_eq!(parse_stat("4242 no paren"), None);
+    }
 
     #[test]
     fn sweep_quarantines_on_a_window_over_threshold_only() {

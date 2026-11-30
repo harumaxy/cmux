@@ -118,6 +118,10 @@ pub struct Config {
     /// Quarantine a machine whose new connections dropped over the rate limit in one abuse
     /// sweep reach this (a port scan or a flood); 0 is off.
     pub quarantine_rate: u64,
+    /// Flag a machine as mining in `GET /v1/abuse` when its Firecracker holds 90% or more of its
+    /// vCPUs for ten one-minute samples and it has opened a mining-pool port connection.
+    /// Report only: nothing is stopped. Off by default (`--flag-mining`).
+    pub flag_mining: bool,
     /// File contents and exec output cross the vsock as raw bytes after the frame instead of
     /// base64 inside JSON ([`crate::proto`], "Raw bodies"). A guest from before raw bodies still
     /// answers: it ignores the ask and replies in base64, and a raw write it refuses is resent
@@ -154,6 +158,7 @@ impl Default for Config {
             limits: net::Limits::default(),
             quarantine_smtp: 0,
             quarantine_rate: 0,
+            flag_mining: false,
             raw_guest_io: false,
             disk_mbps: 0,
             disk_iops: 0,
@@ -543,6 +548,7 @@ impl Host {
             }
         });
         abuse::spawn_sweep(&host);
+        abuse::spawn_mining(&host);
         let weak = Arc::downgrade(&host);
         host.scope.spawn_until_cancelled("console-cap", async move {
             let mut tick = tokio::time::interval(CONSOLE_SWEEP);

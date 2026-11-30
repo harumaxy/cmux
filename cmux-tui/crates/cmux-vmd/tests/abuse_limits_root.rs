@@ -53,7 +53,7 @@ type Log = Arc<Mutex<Vec<Conn>>>;
 
 /// Listeners on 80 and 25 in the sink namespace that read everything and log each connection.
 fn start_sink(log: &Log) {
-    for port in [80u16, 25] {
+    for port in [80u16, 25, 3333] {
         let log = Arc::clone(log);
         std::thread::spawn(move || {
             enter("/run/netns/sink");
@@ -201,6 +201,8 @@ async fn abuse_limits_hold_on_real_nftables() {
         new_conns_per_sec: 10,
         egress_mbit: 8,
         egress_pool: vec!["203.0.113.7".parse().unwrap(), "203.0.113.8".parse().unwrap()],
+        // The pool-port counter rule must load in a real nft too.
+        count_pool: true,
     };
     net::init_host(false, &limits).await.unwrap();
     net::apply_egress(&slot, &Egress::Internet).await.unwrap();
@@ -217,6 +219,13 @@ async fn abuse_limits_hold_on_real_nftables() {
     assert!(web_ok, "other ports still pass");
     let want_ip = limits.egress_ip(&slot).unwrap();
     assert_eq!(last_peer(&log, n), IpAddr::V4(want_ip), "the slot leaves through its pool address");
+
+    // A mining-pool port is counted, never dropped.
+    let pool_ok =
+        in_netns(&ns, || TcpStream::connect_timeout(&sink(3333), Duration::from_secs(1)).is_ok());
+    assert!(pool_ok, "a pool port still connects");
+    let c = net::abuse_counters().await.unwrap()[&5];
+    assert_eq!(c.pool_packets, 1, "one new pool-port connection, counted once: {c:?}");
 
     // Let the bucket refill, then 100 at once: the burst (20) and about a second's rate pass.
     std::thread::sleep(Duration::from_secs(3));
