@@ -41,7 +41,99 @@ pub const GUEST_IP: &str = "172.16.0.2";
 pub const GATEWAY_IP: &str = "172.16.0.1";
 pub const GUEST_IP6: &str = "fd00:cafe::2";
 pub const GATEWAY_IP6: &str = "fd00:cafe::1";
-const TABLE: &str = "cmux_vmd";
+
+/// Which daemon's network objects these are, so two daemons can share a host (a bench beside a
+/// live daemon). The default names every object exactly as before: table `cmux_vmd`, namespaces
+/// `vmd-<n>`, veths `vmdh<n>`/`vmdg<n>`, 10.201.0.0/16 and fd01:cafe::/32. A named instance
+/// `TAG` uses table `cmux_vmd_TAG`, namespaces `vmd-TAG-<n>`, veths `vhTAG-<n>`/`vgTAG-<n>`
+/// (never matching the default's `vmdh*`, and no other tag's, since the tag ends at `-`),
+/// 10.OCTET.0.0/16 and fd01:c0OO::/32 (OO the octet in hex, never `cafe`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Instance {
+    tag: Option<String>,
+    v4_octet: u8,
+}
+
+/// Longest tag: `vh` + tag + `-` + a 5-digit slot fits IFNAMSIZ (15 usable bytes).
+pub const MAX_TAG_LEN: usize = 7;
+const DEFAULT_OCTET: u8 = 201;
+
+static DEFAULT_INSTANCE: Instance = Instance { tag: None, v4_octet: DEFAULT_OCTET };
+static INSTANCE: std::sync::OnceLock<Instance> = std::sync::OnceLock::new();
+
+impl Default for Instance {
+    fn default() -> Self {
+        DEFAULT_INSTANCE.clone()
+    }
+}
+
+impl Instance {
+    /// A named instance on 10.`v4_octet`.0.0/16: the tag is 1 to [`MAX_TAG_LEN`] of `[a-z0-9]`,
+    /// and the octet is not the default's 201.
+    pub fn named(tag: &str, v4_octet: u8) -> Result<Self> {
+        if tag.is_empty()
+            || tag.len() > MAX_TAG_LEN
+            || !tag.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        {
+            bail!("--net-instance must be 1 to {MAX_TAG_LEN} of [a-z0-9], got {tag:?}");
+        }
+        if v4_octet == DEFAULT_OCTET {
+            bail!("a named --net-instance needs a --net-base-octet other than {DEFAULT_OCTET}");
+        }
+        Ok(Instance { tag: Some(tag.to_owned()), v4_octet })
+    }
+    pub fn table(&self) -> String {
+        match &self.tag {
+            None => "cmux_vmd".to_owned(),
+            Some(t) => format!("cmux_vmd_{t}"),
+        }
+    }
+    fn netns(&self, n: u16) -> String {
+        match &self.tag {
+            None => format!("vmd-{n}"),
+            Some(t) => format!("vmd-{t}-{n}"),
+        }
+    }
+    fn host_prefix(&self) -> String {
+        match &self.tag {
+            None => "vmdh".to_owned(),
+            Some(t) => format!("vh{t}-"),
+        }
+    }
+    fn ns_prefix(&self) -> String {
+        match &self.tag {
+            None => "vmdg".to_owned(),
+            Some(t) => format!("vg{t}-"),
+        }
+    }
+    /// Every host-side veth of this instance, as an nft wildcard.
+    fn host_glob(&self) -> String {
+        format!("{}*", self.host_prefix())
+    }
+    /// The same, as an iptables interface wildcard.
+    fn host_glob_ipt(&self) -> String {
+        format!("{}+", self.host_prefix())
+    }
+    fn v4_net(&self) -> String {
+        format!("10.{}.0.0/16", self.v4_octet)
+    }
+    fn v6_prefix(&self) -> String {
+        match &self.tag {
+            None => "fd01:cafe".to_owned(),
+            Some(_) => format!("fd01:{:x}", 0xc000 + u32::from(self.v4_octet)),
+        }
+    }
+}
+
+/// Name this daemon's network objects; call once, before [`init_host`]. Unset is the default.
+pub fn set_instance(i: Instance) -> Result<()> {
+    INSTANCE.set(i).map_err(|_| anyhow::anyhow!("the network instance is already set"))
+}
+
+/// The instance [`set_instance`] named, else the default.
+pub fn instance() -> &'static Instance {
+    INSTANCE.get().unwrap_or(&DEFAULT_INSTANCE)
+}
 
 /// Per-machine abuse limits for every slot with egress. The default limits nothing.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -142,17 +234,17 @@ pub struct Slot {
 
 impl Slot {
     pub fn netns(&self) -> String {
-        format!("vmd-{}", self.n)
+        instance().netns(self.n)
     }
     pub fn host_if(&self) -> String {
-        format!("vmdh{}", self.n)
+        format!("{}{}", instance().host_prefix(), self.n)
     }
     pub fn ns_if(&self) -> String {
-        format!("vmdg{}", self.n)
+        format!("{}{}", instance().ns_prefix(), self.n)
     }
     fn v4(&self, host_side: bool) -> String {
         let base = u32::from(self.n) * 4 + if host_side { 1 } else { 2 };
-        format!("10.201.{}.{}", base >> 8, base & 0xff)
+        format!("10.{}.{}.{}", instance().v4_octet, base >> 8, base & 0xff)
     }
     pub fn host_ip(&self) -> String {
         self.v4(true)
@@ -161,7 +253,7 @@ impl Slot {
         self.v4(false)
     }
     fn v6(&self, host_side: bool) -> String {
-        format!("fd01:cafe:{:x}::{}", self.n, if host_side { 1 } else { 2 })
+        format!("{}:{:x}::{}", instance().v6_prefix(), self.n, if host_side { 1 } else { 2 })
     }
     pub fn host_ip6(&self) -> String {
         self.v6(true)
@@ -250,8 +342,8 @@ async fn open_foreign_forward(ipv6: bool) {
     let tools: &[&str] = if ipv6 { &["iptables", "ip6tables"] } else { &["iptables"] };
     for tool in tools {
         for rule in [
-            &["-i", "vmdh+", "-j", "ACCEPT"][..],
-            &["-o", "vmdh+", "-m", "conntrack", "--ctstate", "ESTABLISHED,RELATED", "-j", "ACCEPT"]
+            &["-i", glob.as_str(), "-j", "ACCEPT"][..],
+            &["-o", glob.as_str(), "-m", "conntrack", "--ctstate", "ESTABLISHED,RELATED", "-j", "ACCEPT"]
                 [..],
         ] {
             let check: Vec<&str> = [*tool, "-w", "-C", "FORWARD"]
@@ -275,17 +367,21 @@ async fn open_foreign_forward(ipv6: bool) {
 }
 
 fn host_table(limits: &Limits) -> String {
+    host_table_in(limits, instance())
+}
+
+fn host_table_in(limits: &Limits, i: &Instance) -> String {
+    let (table, glob, v4, v6) = (i.table(), i.host_glob(), i.v4_net(), format!("{}::/32", i.v6_prefix()));
     // Slots with a pool address leave through it; the masquerade below catches the rest.
     let pool = if limits.egress_pool.is_empty() {
         String::new()
     } else {
-        "\n    ip saddr 10.201.0.0/16 oifname != \"vmdh*\" snat ip to ip saddr map @pool4"
-            .to_owned()
+        format!("\n    ip saddr {v4} oifname != \"{glob}\" snat ip to ip saddr map @pool4")
     };
     format!(
-        r#"add table inet {TABLE}
-delete table inet {TABLE}
-table inet {TABLE} {{
+        r#"add table inet {table}
+delete table inet {table}
+table inet {table} {{
   map egress {{ type ifname : verdict; }}
   map edge_in {{ type ifname : verdict; }}
   map shape {{ type ifname : verdict; }}
@@ -295,18 +391,18 @@ table inet {TABLE} {{
     type filter hook forward priority 0; policy accept;
     iifname @quarantined drop
     oifname @quarantined drop
-    iifname "vmdh*" iifname vmap @shape
+    iifname "{glob}" iifname vmap @shape
     ct state established,related accept
-    iifname "vmdh*" iifname vmap @egress
-    iifname "vmdh*" drop
-    oifname "vmdh*" drop
+    iifname "{glob}" iifname vmap @egress
+    iifname "{glob}" drop
+    oifname "{glob}" drop
   }}
   chain input {{
     type filter hook input priority 0; policy accept;
     iifname @quarantined drop
-    iifname "vmdh*" ct state established,related accept
-    iifname "vmdh*" iifname vmap @edge_in
-    iifname "vmdh*" drop
+    iifname "{glob}" ct state established,related accept
+    iifname "{glob}" iifname vmap @edge_in
+    iifname "{glob}" drop
   }}
   chain output {{
     type filter hook output priority 0; policy accept;
@@ -314,8 +410,8 @@ table inet {TABLE} {{
   }}
   chain postrouting {{
     type nat hook postrouting priority 100; policy accept;{pool}
-    ip saddr 10.201.0.0/16 oifname != "vmdh*" masquerade
-    ip6 saddr fd01:cafe::/32 oifname != "vmdh*" masquerade
+    ip saddr {v4} oifname != "{glob}" masquerade
+    ip6 saddr {v6} oifname != "{glob}" masquerade
   }}
 }}
 "#
@@ -406,7 +502,7 @@ fn guest_port_rule(port: u16) -> String {
     // `index 1`: after the input chain's first rule, the quarantine drop, so a quarantined
     // machine cannot reach the proxy either.
     format!(
-        "insert rule inet {TABLE} input index 1 iifname \"vmdh*\" tcp dport {port} ct state new accept\n"
+        "insert rule inet {table} input index 1 iifname \"{glob}\" tcp dport {port} ct state new accept\n"
     )
 }
 
@@ -422,38 +518,38 @@ async fn apply_egress_with(slot: &Slot, egress: &Egress, limits: &Limits) -> Res
     let mut script = String::new();
     // Rules naming a counter need it first; `add` keeps an existing one (and its count).
     for kind in COUNTER_KINDS {
-        script += &format!("add counter inet {TABLE} {}\n", slot.counter(kind));
+        script += &format!("add counter inet {table} {}\n", slot.counter(kind));
     }
     script += &format!(
-        "add chain inet {TABLE} {chain}\nflush chain inet {TABLE} {chain}\n\
-         add rule inet {TABLE} {chain} {rules}\n\
-         add element inet {TABLE} egress {{ \"{ifname}\" : jump {chain} }}\n"
+        "add chain inet {table} {chain}\nflush chain inet {table} {chain}\n\
+         add rule inet {table} {chain} {rules}\n\
+         add element inet {table} egress {{ \"{ifname}\" : jump {chain} }}\n"
     )
-    .replace("\n    ", &format!("\nadd rule inet {TABLE} {chain} "));
+    .replace("\n    ", &format!("\nadd rule inet {table} {chain} "));
     let shape = slot.shape_chain();
     match shape_rule(slot, limits) {
         Some(rule) if *egress != Egress::None => {
             script += &format!(
-                "add chain inet {TABLE} {shape}\nflush chain inet {TABLE} {shape}\n\
-                 add rule inet {TABLE} {shape} {rule}\n\
-                 add element inet {TABLE} shape {{ \"{ifname}\" : jump {shape} }}\n"
+                "add chain inet {table} {shape}\nflush chain inet {table} {shape}\n\
+                 add rule inet {table} {shape} {rule}\n\
+                 add element inet {table} shape {{ \"{ifname}\" : jump {shape} }}\n"
             );
         }
         // A slot that reaches nothing needs no cap; `add` then `delete` clears a stale one
         // without failing when there is none.
         _ => {
             script += &format!(
-                "add element inet {TABLE} shape {{ \"{ifname}\" : drop }}\n\
-                 delete element inet {TABLE} shape {{ \"{ifname}\" }}\n"
+                "add element inet {table} shape {{ \"{ifname}\" : drop }}\n\
+                 delete element inet {table} shape {{ \"{ifname}\" }}\n"
             );
         }
     }
     if let Some(ip) = limits.egress_ip(slot) {
         let src = slot.ns_ip();
         script += &format!(
-            "add element inet {TABLE} pool4 {{ {src} : {ip} }}\n\
-             delete element inet {TABLE} pool4 {{ {src} }}\n\
-             add element inet {TABLE} pool4 {{ {src} : {ip} }}\n"
+            "add element inet {table} pool4 {{ {src} : {ip} }}\n\
+             delete element inet {table} pool4 {{ {src} }}\n\
+             add element inet {table} pool4 {{ {src} : {ip} }}\n"
         );
     }
     nft(&script, None).await?;
@@ -461,7 +557,7 @@ async fn apply_egress_with(slot: &Slot, egress: &Egress, limits: &Limits) -> Res
     // nft cannot reset a counter the same batch creates.
     let mut reset = String::new();
     for kind in COUNTER_KINDS {
-        reset += &format!("reset counter inet {TABLE} {}\n", slot.counter(kind));
+        reset += &format!("reset counter inet {table} {}\n", slot.counter(kind));
     }
     nft(&reset, None).await
 }
@@ -469,7 +565,7 @@ async fn apply_egress_with(slot: &Slot, egress: &Egress, limits: &Limits) -> Res
 /// Cut `slot` off: drop every packet to or from its veth, established flows included, until
 /// [`release`]. Its egress chain is left as it was so a release restores it.
 pub async fn quarantine(slot: &Slot) -> Result<()> {
-    nft(&format!("add element inet {TABLE} quarantined {{ \"{}\" }}\n", slot.host_if()), None).await
+    nft(&format!("add element inet {table} quarantined {{ \"{}\" }}\n", slot.host_if()), None).await
 }
 
 /// Undo [`quarantine`]. Succeeds when `slot` was not quarantined.
@@ -477,8 +573,8 @@ pub async fn release(slot: &Slot) -> Result<()> {
     let ifname = slot.host_if();
     nft(
         &format!(
-            "add element inet {TABLE} quarantined {{ \"{ifname}\" }}\n\
-             delete element inet {TABLE} quarantined {{ \"{ifname}\" }}\n"
+            "add element inet {table} quarantined {{ \"{ifname}\" }}\n\
+             delete element inet {table} quarantined {{ \"{ifname}\" }}\n"
         ),
         None,
     )
@@ -517,9 +613,9 @@ pub async fn apply_edge(slot: &Slot) -> Result<()> {
     let (chain, ifname) = (format!("e{}", slot.n), slot.host_if());
     nft(
         &format!(
-            "add chain inet {TABLE} {chain}\nflush chain inet {TABLE} {chain}\n\
-             add rule inet {TABLE} {chain} {}\n\
-             add element inet {TABLE} edge_in {{ \"{ifname}\" : jump {chain} }}\n",
+            "add chain inet {table} {chain}\nflush chain inet {table} {chain}\n\
+             add rule inet {table} {chain} {}\n\
+             add element inet {table} edge_in {{ \"{ifname}\" : jump {chain} }}\n",
             edge_input_rule(slot)
         ),
         None,
@@ -532,9 +628,9 @@ pub async fn apply_edge(slot: &Slot) -> Result<()> {
 /// Close `slot`'s edge path on the host (its namespace's table goes with the namespace).
 pub async fn clear_edge(slot: &Slot) {
     let _ =
-        nft(&format!("delete element inet {TABLE} edge_in {{ \"{}\" }}\n", slot.host_if()), None)
+        nft(&format!("delete element inet {table} edge_in {{ \"{}\" }}\n", slot.host_if()), None)
             .await;
-    let _ = nft(&format!("delete chain inet {TABLE} e{}\n", slot.n), None).await;
+    let _ = nft(&format!("delete chain inet {table} e{}\n", slot.n), None).await;
 }
 
 /// As [`open_foreign_forward`], for iptables' INPUT: a co-resident firewall whose INPUT policy
@@ -542,7 +638,8 @@ pub async fn clear_edge(slot: &Slot) {
 /// own input chain still admits each slot to its own address only.
 async fn open_foreign_input() {
     let port = crate::edge::EDGE_PORT.to_string();
-    let rule = ["-i", "vmdh+", "-p", "tcp", "--dport", port.as_str(), "-j", "ACCEPT"];
+    let glob = instance().host_glob_ipt();
+    let rule = ["-i", glob.as_str(), "-p", "tcp", "--dport", port.as_str(), "-j", "ACCEPT"];
     let check: Vec<&str> = ["iptables", "-w", "-C", "INPUT"].into_iter().chain(rule).collect();
     if run(&check).await.is_ok() {
         return;
@@ -557,7 +654,7 @@ async fn open_foreign_input() {
 /// Every slot's abuse counters, from one `nft -j list counters`.
 pub async fn abuse_counters() -> Result<HashMap<u16, AbuseCounts>> {
     let mut c = Command::new("nft");
-    c.args(["-j", "list", "counters", "table", "inet", TABLE]);
+    c.args(["-j", "list", "counters", "table", "inet", &table]);
     let out = cmd::output(c, None).await.context("spawn nft")?;
     if !out.status.success() {
         bail!("nft list counters failed: {}", String::from_utf8_lossy(&out.stderr).trim());
@@ -678,15 +775,15 @@ pub async fn setup(slot: &Slot, egress: &Egress) -> Result<()> {
 pub async fn teardown(slot: &Slot) -> Result<()> {
     let (chain, ifname) = (slot.chain(), slot.host_if());
     // Two scripts: nft rolls a whole script back on its first error.
-    let _ = nft(&format!("delete element inet {TABLE} egress {{ \"{ifname}\" }}\n"), None).await;
-    let _ = nft(&format!("delete element inet {TABLE} shape {{ \"{ifname}\" }}\n"), None).await;
+    let _ = nft(&format!("delete element inet {table} egress {{ \"{ifname}\" }}\n"), None).await;
+    let _ = nft(&format!("delete element inet {table} shape {{ \"{ifname}\" }}\n"), None).await;
     let _ = release(slot).await;
-    let _ = nft(&format!("delete element inet {TABLE} pool4 {{ {} }}\n", slot.ns_ip()), None).await;
-    let _ = nft(&format!("delete chain inet {TABLE} {chain}\n"), None).await;
+    let _ = nft(&format!("delete element inet {table} pool4 {{ {} }}\n", slot.ns_ip()), None).await;
+    let _ = nft(&format!("delete chain inet {table} {chain}\n"), None).await;
     clear_edge(slot).await;
-    let _ = nft(&format!("delete chain inet {TABLE} {}\n", slot.shape_chain()), None).await;
+    let _ = nft(&format!("delete chain inet {table} {}\n", slot.shape_chain()), None).await;
     for kind in COUNTER_KINDS {
-        let _ = nft(&format!("delete counter inet {TABLE} {}\n", slot.counter(kind)), None).await;
+        let _ = nft(&format!("delete counter inet {table} {}\n", slot.counter(kind)), None).await;
     }
     let _ = ip_batch(&format!("netns del {}\nlink del {ifname}\n", slot.netns()), None, true).await;
     Ok(())
