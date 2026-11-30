@@ -449,7 +449,10 @@ async fn an_exec_blocked_on_the_model_is_not_busy() {
     let call = m.host.begin_guest_call(&m.id, "exec on").await.unwrap();
     assert!(m.host.pause_idle(t0 + Duration::from_secs(60)).await.is_empty());
     m.host.lock_state().model_waiting.insert(m.id.clone(), 1);
-    assert_eq!(m.host.pause_idle(Instant::now() + Duration::from_secs(60)).await, vec![m.id.clone()]);
+    assert_eq!(
+        m.host.pause_idle(Instant::now() + Duration::from_secs(60)).await,
+        vec![m.id.clone()]
+    );
     drop(call);
     std::fs::remove_dir_all(&m.root).unwrap();
 }
@@ -480,4 +483,3 @@ fn the_p2_defaults() {
     assert_eq!(c.disk_pause_seconds, 120);
     assert!(c.pause_on_model_wait);
 }
-

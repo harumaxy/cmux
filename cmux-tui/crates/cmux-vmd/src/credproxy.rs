@@ -202,7 +202,7 @@ pub struct Proxy {
     rules: HashMap<String, Rule>,
     client: reqwest::Client,
     peer_slot: fn(IpAddr) -> Option<u16>,
-    hook: Option<Arc<dyn WaitHook>>,
+    hook: std::sync::OnceLock<Arc<dyn WaitHook>>,
 }
 
 impl Proxy {
@@ -224,13 +224,14 @@ impl Proxy {
             .build()
             .context("credential proxy client")?;
         let rules = rules.rules.into_iter().map(|r| (r.name.clone(), r)).collect();
-        Ok(Arc::new(Proxy { rules, client, peer_slot, hook: None }))
+        Ok(Arc::new(Proxy { rules, client, peer_slot, hook: std::sync::OnceLock::new() }))
     }
 
     /// The proxy with `hook` told of every model wait (cmux-vmd passes its [`crate::host::Host`]).
+    /// The first hook set wins; a later one is ignored.
     pub fn with_hook(self: Arc<Self>, hook: Arc<dyn WaitHook>) -> Arc<Proxy> {
-        let p = Arc::try_unwrap(self).unwrap_or_else(|_| panic!("with_hook on a shared proxy"));
-        Arc::new(Proxy { hook: Some(hook), ..p })
+        let _ = self.hook.set(hook);
+        self
     }
 
     /// Resolve a guest's request target (`/<rule>/<path>?<query>`) from `peer` into the upstream
@@ -328,7 +329,7 @@ impl Proxy {
             .await
             .map_err(|_| refuse(StatusCode::PAYLOAD_TOO_LARGE, "request body over the limit"))?;
         // The guest has sent its whole request and now blocks on the reply: a model wait.
-        let hook = self.hook.as_ref().filter(|_| plan.model_wait);
+        let hook = self.hook.get().filter(|_| plan.model_wait);
         let slot = plan.slot;
         if let Some(h) = hook {
             h.begin(slot).await;
@@ -343,7 +344,7 @@ impl Proxy {
     /// Send one planned request upstream and read its whole reply.
     async fn upstream(
         &self,
-        method: axum::http::Method,
+        method: http::Method,
         plan: Forward,
         body: bytes::Bytes,
     ) -> Result<Response<Body>, Refusal> {
