@@ -780,6 +780,7 @@ pub async fn setup(slot: &Slot, egress: &Egress) -> Result<()> {
 
 /// Remove `slot`'s namespace (which takes the veth pair and tap with it) and its policy.
 pub async fn teardown(slot: &Slot) -> Result<()> {
+    let table = instance().table();
     let (chain, ifname) = (slot.chain(), slot.host_if());
     // Two scripts: nft rolls a whole script back on its first error.
     let _ = nft(&format!("delete element inet {table} egress {{ \"{ifname}\" }}\n"), None).await;
