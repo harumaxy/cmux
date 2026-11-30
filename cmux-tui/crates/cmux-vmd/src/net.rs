@@ -339,6 +339,7 @@ pub async fn init_host(ipv6: bool, limits: &Limits) -> Result<()> {
 /// Accept slot traffic in iptables' FORWARD too; our own `forward` chain still applies each
 /// slot's egress verdict, so this widens nothing. Hosts without iptables are skipped.
 async fn open_foreign_forward(ipv6: bool) {
+    let glob = instance().host_glob_ipt();
     let tools: &[&str] = if ipv6 { &["iptables", "ip6tables"] } else { &["iptables"] };
     for tool in tools {
         for rule in [
@@ -499,6 +500,7 @@ pub async fn allow_guest_port(port: u16) -> Result<()> {
 }
 
 fn guest_port_rule(port: u16) -> String {
+    let (table, glob) = (instance().table(), instance().host_glob());
     // `index 1`: after the input chain's first rule, the quarantine drop, so a quarantined
     // machine cannot reach the proxy either.
     format!(
@@ -513,6 +515,7 @@ pub async fn apply_egress(slot: &Slot, egress: &Egress) -> Result<()> {
 }
 
 async fn apply_egress_with(slot: &Slot, egress: &Egress, limits: &Limits) -> Result<()> {
+    let table = instance().table();
     let (chain, ifname) = (slot.chain(), slot.host_if());
     let rules = slot_rules(slot, egress, limits)?;
     let mut script = String::new();
@@ -565,11 +568,13 @@ async fn apply_egress_with(slot: &Slot, egress: &Egress, limits: &Limits) -> Res
 /// Cut `slot` off: drop every packet to or from its veth, established flows included, until
 /// [`release`]. Its egress chain is left as it was so a release restores it.
 pub async fn quarantine(slot: &Slot) -> Result<()> {
+    let table = instance().table();
     nft(&format!("add element inet {table} quarantined {{ \"{}\" }}\n", slot.host_if()), None).await
 }
 
 /// Undo [`quarantine`]. Succeeds when `slot` was not quarantined.
 pub async fn release(slot: &Slot) -> Result<()> {
+    let table = instance().table();
     let ifname = slot.host_if();
     nft(
         &format!(
@@ -609,6 +614,7 @@ fn edge_ns_table(slot: &Slot) -> String {
 /// Open `slot`'s path to its edge listener: the namespace's DNAT and the host's input allowance.
 /// Egress is untouched (the proxy is on the host, not past it). Idempotent.
 pub async fn apply_edge(slot: &Slot) -> Result<()> {
+    let table = instance().table();
     nft(&edge_ns_table(slot), Some(&slot.netns())).await?;
     let (chain, ifname) = (format!("e{}", slot.n), slot.host_if());
     nft(
@@ -627,6 +633,7 @@ pub async fn apply_edge(slot: &Slot) -> Result<()> {
 
 /// Close `slot`'s edge path on the host (its namespace's table goes with the namespace).
 pub async fn clear_edge(slot: &Slot) {
+    let table = instance().table();
     let _ =
         nft(&format!("delete element inet {table} edge_in {{ \"{}\" }}\n", slot.host_if()), None)
             .await;
