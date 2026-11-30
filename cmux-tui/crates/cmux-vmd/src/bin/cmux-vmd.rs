@@ -3,7 +3,7 @@
 //! ```text
 //! cmux-vmd --listen 127.0.0.1:7070 --token-file /etc/cmux-vmd/token \
 //!          [--root /var/lib/cmux-vmd] [--firecracker /usr/local/bin/firecracker] \
-//!          [--image default] [--vcpus 2] [--mem-mib 1024] [--dns 1.1.1.1] [--warm-slots 8] [--max-mem-mib N] [--idle-pause-seconds N] [--jailer PATH [--jail-uid-base N] [--vm-cgroup-parent PATH] [--vm-mem-overhead-mib N]] [--no-ipv6] [--pause-to-disk] [--no-evict-paused] [--edge] [--raw-guest-io]
+//!          [--image default] [--vcpus 2] [--mem-mib 1024] [--dns 1.1.1.1] [--warm-slots 8] [--max-mem-mib N] [--idle-pause-seconds N] [--disk-reserve-mib N] [--jailer PATH [--jail-uid-base N] [--vm-cgroup-parent PATH] [--vm-mem-overhead-mib N]] [--no-ipv6] [--pause-to-disk] [--no-evict-paused] [--lease-grace-secs N] [--edge] [--raw-guest-io]
 //!          [--block-smtp] [--conn-rate N] [--egress-mbit N] [--egress-pool IP,IP] [--quarantine-smtp N] [--quarantine-rate N]
 //!          [--forward-bind 127.0.0.1]   # where port forwards listen; loopback unless set
 //! cmux-vmd fleet fill|place VxG [--host NAME=ORIGIN]... [--registry PATH] ...   (see cmux_vmd::fleet)
@@ -65,7 +65,7 @@ async fn main() -> Result<()> {
         }
         if flag == "-h" || flag == "--help" {
             println!(
-                "usage: cmux-vmd --listen ADDR --token-file PATH [--root DIR] [--firecracker PATH] [--image NAME] [--vcpus N] [--mem-mib N] [--dns IP] [--warm-slots N] [--max-mem-mib N] [--idle-pause-seconds N] [--jailer PATH [--jail-uid-base N] [--vm-cgroup-parent PATH] [--vm-mem-overhead-mib N]] [--no-ipv6] [--pause-to-disk] [--no-evict-paused] [--edge] [--credproxy-rules PATH] [--credproxy-port N] [--block-smtp] [--conn-rate N] [--egress-mbit N] [--egress-pool IP,IP] [--quarantine-smtp N] [--quarantine-rate N] [--forward-bind IP] [--raw-guest-io] [--net-instance NAME --net-base-octet N]\n       cmux-vmd fleet fill|place VxG ... (cmux-vmd fleet --help)"
+                "usage: cmux-vmd --listen ADDR --token-file PATH [--root DIR] [--firecracker PATH] [--image NAME] [--vcpus N] [--mem-mib N] [--dns IP] [--warm-slots N] [--max-mem-mib N] [--idle-pause-seconds N] [--disk-reserve-mib N] [--jailer PATH [--jail-uid-base N] [--vm-cgroup-parent PATH] [--vm-mem-overhead-mib N]] [--no-ipv6] [--pause-to-disk] [--no-evict-paused] [--lease-grace-secs N] [--edge] [--credproxy-rules PATH] [--credproxy-port N] [--block-smtp] [--conn-rate N] [--egress-mbit N] [--egress-pool IP,IP] [--quarantine-smtp N] [--quarantine-rate N] [--forward-bind IP] [--raw-guest-io] [--net-instance NAME --net-base-octet N]\n       cmux-vmd fleet fill|place VxG ... (cmux-vmd fleet --help)"
             );
             return Ok(());
         }
@@ -76,6 +76,7 @@ async fn main() -> Result<()> {
             "--credproxy-rules" => credproxy_rules = Some(value.into()),
             "--credproxy-port" => credproxy_port = value.parse()?,
             "--root" => cfg.root = value.into(),
+            "--disk-reserve-mib" => cfg.disk_reserve_mib = value.parse()?,
             "--firecracker" => cfg.firecracker = value.into(),
             "--image" => cfg.default_image = value,
             "--vcpus" => cfg.default_vcpus = value.parse()?,
@@ -104,6 +105,10 @@ async fn main() -> Result<()> {
             "--quarantine-smtp" => cfg.quarantine_smtp = value.parse()?,
             "--quarantine-rate" => cfg.quarantine_rate = value.parse()?,
             "--forward-bind" => forward_bind = value.parse()?,
+            // Leases (RFD 0100 §6): a running machine the hub has not renewed this long is paused to disk.
+            "--lease-grace-secs" => {
+                cfg.lease_grace = Some(std::time::Duration::from_secs(value.parse()?));
+            }
             // A second daemon on the same host (a bench beside a live one) names its own nft
             // table, namespaces, veths and 10.N.0.0/16 (net::Instance).
             "--net-instance" => net_instance = Some(value),

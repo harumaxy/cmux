@@ -344,8 +344,16 @@ async fn open_foreign_forward(ipv6: bool) {
     for tool in tools {
         for rule in [
             &["-i", glob.as_str(), "-j", "ACCEPT"][..],
-            &["-o", glob.as_str(), "-m", "conntrack", "--ctstate", "ESTABLISHED,RELATED", "-j", "ACCEPT"]
-                [..],
+            &[
+                "-o",
+                glob.as_str(),
+                "-m",
+                "conntrack",
+                "--ctstate",
+                "ESTABLISHED,RELATED",
+                "-j",
+                "ACCEPT",
+            ][..],
         ] {
             let check: Vec<&str> = [*tool, "-w", "-C", "FORWARD"]
                 .iter()
@@ -372,7 +380,8 @@ fn host_table(limits: &Limits) -> String {
 }
 
 fn host_table_in(limits: &Limits, i: &Instance) -> String {
-    let (table, glob, v4, v6) = (i.table(), i.host_glob(), i.v4_net(), format!("{}::/32", i.v6_prefix()));
+    let (table, glob, v4, v6) =
+        (i.table(), i.host_glob(), i.v4_net(), format!("{}::/32", i.v6_prefix()));
     // Slots with a pool address leave through it; the masquerade below catches the rest.
     let pool = if limits.egress_pool.is_empty() {
         String::new()
@@ -838,7 +847,10 @@ mod tests {
         assert!(!"vmdh7".starts_with(&i.host_prefix()));
         let host = host_table_in(&Limits::default(), &i);
         assert!(host.contains("table inet cmux_vmd_pack {"), "{host}");
-        assert!(!host.contains("10.201.") && !host.contains("vmdh") && !host.contains("cafe"), "{host}");
+        assert!(
+            !host.contains("10.201.") && !host.contains("vmdh") && !host.contains("cafe"),
+            "{host}"
+        );
         if let Some(r) = nft_check(&host) {
             r.unwrap();
         }
