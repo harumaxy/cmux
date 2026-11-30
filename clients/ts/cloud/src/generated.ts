@@ -2632,6 +2632,22 @@ export interface CloudOps {
       readonly delivered: boolean
     }
   }
+  /** Keep this machine awake for N hours (at most 24): no idle or backstop pause until then, billed at its size while it runs; 0 hours ends it. A person's pause still pauses it. No idempotency key: a report or event is a fresh fact and nothing replays. VM installs only (kind vm, grant vm-self, its own bound machine). */
+  readonly "cloud.vm.machine.keep_warm": {
+    readonly params: {
+      readonly machine: MachineId
+      readonly hours: number | "Infinity" | "-Infinity" | "NaN"
+      readonly for: string
+    }
+    readonly result: {
+      readonly outcome: "kept" | "ended" | "refused"
+      readonly message: string
+      readonly machine: string
+      readonly until?: number
+      readonly usd_per_hour?: number | "Infinity" | "-Infinity" | "NaN"
+      readonly code?: string
+    }
+  }
   /** Replace this wedged machine: a fresh VM from its disk (snapshot), the same size and creator; the old one is stopped, not deleted. Answers the new machine's id. No idempotency key: a report or event is a fresh fact and nothing replays. VM installs only (kind vm, grant vm-self, its own bound machine). */
   readonly "cloud.vm.machine.replace": {
     readonly params: {
@@ -4977,6 +4993,7 @@ export const cloudOpMeta = {
   "cloud.usage.current": { class: "read", idempotency: "forbidden", owner: "cloud:CloudDO", risk: "read" },
   "cloud.vm.attention.emit": { class: "mutation", idempotency: "none", owner: "cloud:CloudDO", risk: "execute" },
   "cloud.vm.event.emit": { class: "mutation", idempotency: "none", owner: "cloud:CloudDO", risk: "execute" },
+  "cloud.vm.machine.keep_warm": { class: "mutation", idempotency: "none", owner: "cloud:CloudDO", risk: "execute" },
   "cloud.vm.machine.replace": { class: "mutation", idempotency: "none", owner: "cloud:CloudDO", risk: "execute" },
   "cloud.vm.machine.request": { class: "mutation", idempotency: "none", owner: "cloud:CloudDO", risk: "execute" },
   "cloud.vm.network_policy": { class: "read", idempotency: "forbidden", owner: "cloud:CloudDO", risk: "read" },

@@ -4,6 +4,43 @@
 #[allow(unused_imports)]
 use super::*;
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct FeedPostParams {
+    pub r#type: FeedPostParamsType,
+    pub kind: FeedKind,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "crate::value::present")]
+    pub prompt: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "crate::value::present")]
+    pub answer_schema: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority: Option<FeedPriority>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dedupe_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<FeedContext>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attachments: Option<Vec<FeedAttachment>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actions: Option<Vec<FeedAction>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open: Option<FeedOpen>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_in_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub poster: Option<FeedPostParamsPoster>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct FeedPostResult {
+    pub item: FeedItem,
+    pub deduped: bool,
+}
+
 wire_errors! {
     /// The error codes feed.post declares.
     FeedPostError {
@@ -863,31 +900,5 @@ wire_op! {
         params: GroupCreateParams,
         result: CloudGroup,
         error: GroupCreateError,
-    }
-}
-
-wire_enum! {
-    GroupCreateParamsDefaultPlacement {
-        Local = "local",
-        Mini = "mini",
-        CloudVm = "cloud_vm",
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct GroupCreateParams {
-    pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub default_placement: Option<GroupCreateParamsDefaultPlacement>,
-}
-
-wire_errors! {
-    /// The error codes group.create declares.
-    GroupCreateError {
-        AuthForbidden = "auth.forbidden",
-        AuthUnauthenticated = "auth.unauthenticated",
-        IdempotencyConflict = "idempotency.conflict",
-        RevisionConflict = "revision.conflict",
-        ValidationInvalid = "validation.invalid",
     }
 }
