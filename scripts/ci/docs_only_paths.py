@@ -36,7 +36,6 @@ import os
 import subprocess
 import sys
 import time
-import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -449,11 +448,7 @@ def _api(path: str) -> object:
     })
     import deadline_http  # noqa: PLC0415 - the gate's sparse checkout has it; --sync never calls this
 
-    try:
-        _status, body, _headers = deadline_http.request(request, 30, raise_errors=True)
-    except urllib.error.HTTPError as error:
-        from github_refusal import describe  # noqa: PLC0415 - only a refusal needs it
-        raise RuntimeError(f"GET {path}: {describe(error)}") from error
+    _status, body, _headers = deadline_http.request(request, 30, raise_errors=True)
     return json.loads(body)
 
 

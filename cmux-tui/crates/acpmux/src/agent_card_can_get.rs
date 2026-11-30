@@ -26,7 +26,7 @@ use serde::Serialize;
 
 /// Whether this build's `cmux` has `cmux machine request`. The placer's PR that adds the command
 /// to `cmux machine --help` (cmux-tui `MACHINE_HELP`) flips it.
-pub const MACHINE_REQUEST_ON_THIS_BUILD: bool = true;
+pub const MACHINE_REQUEST_ON_THIS_BUILD: bool = false;
 
 /// How an agent asks for more than it has.
 pub const REQUEST_COMMAND: &str =
@@ -124,13 +124,13 @@ fn priced(shape: Shape) -> Priced {
 }
 
 impl CanGet {
-    /// The catalog, with whether sub-sessions fork on this machine: the placement's own plan
-    /// for a working sub-agent (`sub_fork::start_plan`; a harness never starts on a work VM).
+    /// The catalog, with whether sub-sessions fork on this machine (the same test the
+    /// placement uses: AutoCloud's sub-fork switch on and a Cloud machine id).
     pub fn read() -> Self {
-        use crate::placement::sub_fork;
-        let machine = sub_fork::this_machine();
-        let plan = sub_fork::start_plan(sub_fork::enabled(), true, machine.as_deref());
-        Self::with_forks(plan != sub_fork::StartPlan::Today)
+        Self::with_forks(
+            crate::placement::sub_fork::enabled()
+                && crate::placement::sub_fork::this_machine().is_some(),
+        )
     }
 
     pub fn with_forks(sub_session_forks: bool) -> Self {
