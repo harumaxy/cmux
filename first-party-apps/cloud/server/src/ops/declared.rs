@@ -219,6 +219,7 @@ const OPS: &[(&str, &[&str], &[&str])] = &[
     // `cmux machine request` from the agent on the machine (agent-work-placement RFD 9, 13).
     (
         "cloud.vm.machine.request",
+        "cloud.vm.machine.replace",
         VM_SELF,
         &["cloud.machine.not_found", "cloud.rate_limited", "validation.invalid"],
     ),
