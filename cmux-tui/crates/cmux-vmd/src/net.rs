@@ -660,6 +660,7 @@ async fn open_foreign_input() {
 
 /// Every slot's abuse counters, from one `nft -j list counters`.
 pub async fn abuse_counters() -> Result<HashMap<u16, AbuseCounts>> {
+    let table = instance().table();
     let mut c = Command::new("nft");
     c.args(["-j", "list", "counters", "table", "inet", &table]);
     let out = cmd::output(c, None).await.context("spawn nft")?;
@@ -809,6 +810,56 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn default_instance_names_are_unchanged() {
+        let i = Instance::default();
+        assert_eq!(i.table(), "cmux_vmd");
+        assert_eq!(i.netns(7), "vmd-7");
+        assert_eq!(format!("{}{}", i.host_prefix(), 7), "vmdh7");
+        assert_eq!(format!("{}{}", i.ns_prefix(), 7), "vmdg7");
+        assert_eq!((i.host_glob(), i.host_glob_ipt()), ("vmdh*".into(), "vmdh+".into()));
+        assert_eq!(i.v4_net(), "10.201.0.0/16");
+        assert_eq!(i.v6_prefix(), "fd01:cafe");
+        assert_eq!(instance(), &i, "unset is the default");
+    }
+
+    #[test]
+    fn named_instance_owns_its_own_names() {
+        let i = Instance::named("pack", 202).unwrap();
+        assert_eq!(i.table(), "cmux_vmd_pack");
+        assert_eq!(i.netns(7), "vmd-pack-7");
+        assert_eq!(format!("{}{}", i.host_prefix(), 7), "vhpack-7");
+        assert_eq!(format!("{}{}", i.ns_prefix(), 7), "vgpack-7");
+        assert_eq!(i.v4_net(), "10.202.0.0/16");
+        assert_eq!(i.v6_prefix(), "fd01:c0ca");
+        // The default's glob never matches a named instance's veth, nor the reverse.
+        assert!(!format!("{}{}", i.host_prefix(), 7).starts_with("vmdh"));
+        assert!(!"vmdh7".starts_with(&i.host_prefix()));
+        let host = host_table_in(&Limits::default(), &i);
+        assert!(host.contains("table inet cmux_vmd_pack {"), "{host}");
+        assert!(!host.contains("10.201.") && !host.contains("vmdh") && !host.contains("cafe"), "{host}");
+        if let Some(r) = nft_check(&host) {
+            r.unwrap();
+        }
+    }
+
+    #[test]
+    fn named_instance_veths_fit_ifnamsiz() {
+        let i = Instance::named(&"z".repeat(MAX_TAG_LEN), 9).unwrap();
+        for p in [i.host_prefix(), i.ns_prefix()] {
+            let name = format!("{p}{MAX_SLOT}");
+            assert!(name.len() <= 15, "{name} is {} bytes", name.len());
+        }
+    }
+
+    #[test]
+    fn named_instance_rejects_bad_tags_and_the_default_octet() {
+        for bad in ["", "Pack", "pa-ck", "toolongtag"] {
+            assert!(Instance::named(bad, 202).is_err(), "{bad:?}");
+        }
+        assert!(Instance::named("pack", 201).is_err());
+    }
 
     /// `nft -c` (parse and check, no change) on `script` in a throwaway user and network
     /// namespace, so it needs no root. `None` where this machine has no `unshare` or `nft`.
