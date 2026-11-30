@@ -1,4 +1,3 @@
-import CmuxNextAgentLanes
 import Foundation
 import AppKit
 import CmuxNextActions

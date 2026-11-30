@@ -116,9 +116,7 @@ jobs:
 
       - name: cargo test
         if: ${{ !cancelled() }}
-        run: |
-          source "$GITHUB_WORKSPACE/scripts/ci/cargo-mem-env.sh"
-          cargo test --locked --workspace
+        run: cargo test --locked --workspace
 
       - name: Generated client matches openapi.json
         id: regenerate
@@ -138,7 +136,7 @@ jobs:
         with:
           name: cmux-vm-client-generated
           path: workers/cmux-vm/cli/crates/cmux-vm-client/src/generated*.rs
-          retention-days: 7  # retention-class: publish
+          retention-days: 7
 
       - name: No upstream provider name in the clients
         if: ${{ !cancelled() }}
@@ -194,7 +192,7 @@ jobs:
         with:
           name: cmux-vm-sdk-generated
           path: workers/cmux-vm/sdk/src/schema.d.ts
-          retention-days: 7  # retention-class: publish
+          retention-days: 7
 
       - name: Typecheck
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}

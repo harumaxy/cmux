@@ -319,14 +319,11 @@ while time.monotonic() < deadline:
             if isinstance(value, list):
                 rows += [r for r in value if isinstance(r, dict)]
     match = [r for r in rows if r.get("name") == ARGS.target]
-    # `devices` rows carry state "connected" (run 46318785749 listed the target so for 30 min while an
-    # "online" key the rows never have read as missing); older shapes had online or found.
-    if any(r.get("state") == "connected" or r.get("online") is True or r.get("found") is not None for r in match):
+    if match and any(r.get("online", r.get("found") is not None) for r in match):
         online = True
         break
     time.sleep(10)
-step("target online", online, **({} if online else {"why": f"{ARGS.target} not listed connected in {ARGS.wait_online_s} s",
-                                                    "last_rows": [{k: r.get(k) for k in ("name", "state", "os")} for r in match]}))
+step("target online", online)
 if not online:
     finish(3)
 

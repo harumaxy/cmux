@@ -23,7 +23,6 @@ import {
   dedupe,
   folderTail,
   hostRecoveryItem,
-  lightsDot,
   nextWake,
   readComposerStatus,
   sendsHeldItem,
@@ -309,9 +308,7 @@ export function ComposerStatusDot({
   const now = open && fixedNow === undefined ? Math.max(clock, ticking) : clock;
 
   const visible = dedupe(shown(all, clock));
-  // A provider's rate limit or capacity neither shows nor tints the dot (`lightsDot`); the card
-  // still lists it when something else shows the dot.
-  const worst = worstLevel(visible.filter(lightsDot));
+  const worst = worstLevel(visible);
   const factsOn = arm !== "off" && facts.length > 0;
   const counters = arm === "pulse" || arm === "strip" ? facts : [];
   // The machine a chat on another machine runs on, when acpmux marks it worth its name at rest and the
@@ -322,7 +319,7 @@ export function ComposerStatusDot({
       : undefined;
   const shows = worst !== undefined || connectedTo !== undefined || factsOn || restingMachine !== undefined;
   const tone = worst ?? (connectedTo !== undefined ? "connected" : "resting");
-  const first = visible.find(lightsDot) ?? visible[0];
+  const first = visible[0];
   const firstWords = first ? itemWords(first, t, lang) : undefined;
   const label = firstWords ?? t("composerStatus.details");
   const problem = visible.find((item) => item.level === "problem");
@@ -479,10 +476,7 @@ export function ComposerStatusDot({
           ))
         : null}
       {arm === "strip" && stripText ? <span className="acpmux-composer-status-strip">{stripText}</span> : null}
-      {/* The pane does not load ui.css's .ui-sr-only: the class here is its own (composerStatusDot.css).
-          With ui-sr-only these words drew in the footer beside the effort chip (Leo, 2026-11-29:
-          "don't show this"). */}
-      <span className="acpmux-composer-status-announce" aria-live="polite">
+      <span className="ui-sr-only" aria-live="polite">
         {announce ?? ""}
       </span>
       <StatusCard

@@ -71,9 +71,6 @@ pub mod multipath;
 mod paths;
 pub use multipath::{InterfaceKind, NetInterface, set_cellular_assist, set_interfaces};
 pub use paths::{app_backgrounded, set_app_backgrounded};
-#[cfg(feature = "testing")]
-#[doc(hidden)]
-pub use roam::RoamMessage;
 use roam::apply_multipath_to_live_sessions;
 pub use roam::{
     network_changed, portmap_use, rehome, relay_hold_port, resume_session, roam_timeline, route_destinations,
@@ -2139,8 +2136,6 @@ impl HybridUnderlay {
         if cmux_transport::classify(datagram) != cmux_transport::DatagramClass::WireGuardInitiation {
             return;
         }
-        // A rig counts these against the answers below (flap rig, ask-7a463b923d).
-        tracing::debug!("WireGuard sends a handshake initiation");
         self.handshake_repeat = Some(HandshakeRepeat {
             datagram: Bytes::copy_from_slice(datagram),
             class,
@@ -2149,14 +2144,6 @@ impl HybridUnderlay {
         });
         // The receive task polls the timer: have it register this one.
         self.wake_receiver();
-    }
-
-    /// The pending initiation was answered (anything authenticated arrived):
-    /// stop repeating it, and log it for a rig counting answers lost.
-    fn note_answered(&mut self) {
-        if let Some(repeat) = self.handshake_repeat.take() {
-            tracing::debug!(repeats = repeat.sent, "WireGuard hears its handshake initiation answered");
-        }
     }
 
     /// Send the unanswered handshake initiation again now, the peer having
@@ -2901,7 +2888,7 @@ impl Underlay for HybridUnderlay {
     fn authenticated(&mut self, origin: Origin) {
         let now = Instant::now();
         if self.assist_heard(origin, now) {
-            self.note_answered();
+            self.handshake_repeat = None;
             return;
         }
         let carrier = match origin.path {
@@ -2913,7 +2900,7 @@ impl Underlay for HybridUnderlay {
         };
         let Some(addr) = origin.addr else { return };
         // The peer answered (or sent anything authenticated): the path works.
-        self.note_answered();
+        self.handshake_repeat = None;
         self.relay_initiations_after = None;
         if !self.reached {
             self.reached = true;

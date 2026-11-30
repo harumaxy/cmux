@@ -22,8 +22,8 @@ import {
   useState,
   type FocusEvent,
   type KeyboardEvent,
+  type ReactNode,
   type RefObject,
-  Fragment,
 } from "react";
 import {
   defaultRangeExtractor,
@@ -89,8 +89,7 @@ export function JournalPage({
             {shown.days.map(({ index, gap }) => {
               const day = days[index]!;
               return (
-                <Fragment key={dayKey(day)}>
-                  {dayGap(gap)}
+                <DayRoom key={dayKey(day)} gap={gap}>
                   <DaySection
                     index={index}
                     measure={shown.measure}
@@ -101,7 +100,7 @@ export function JournalPage({
                     ctx={ctx}
                     ledger={ledger}
                   />
-                </Fragment>
+                </DayRoom>
               );
             })}
             {shown.after > 0 && <div aria-hidden="true" style={{ height: shown.after }} />}
@@ -244,11 +243,14 @@ export function dayKey(day: { day: string; builds: IndexEntry[] }): string {
   return day.day + day.builds[0]!.build;
 }
 
-/** The room the days above a drawn day that are not drawn would take, before it. A plain element in
-    the list's own render, not a component around the day: a wrapper would run for every drawn day
-    each time the list renders (a note loads, a scroll step), though the day itself is memo. */
-export function dayGap(gap: number) {
-  return gap > 0 && <div aria-hidden="true" style={{ height: gap }} />;
+/** A drawn day, after the room the days above it that are not drawn would take. */
+export function DayRoom({ gap, children }: { gap: number; children: ReactNode }) {
+  return (
+    <>
+      {gap > 0 && <div aria-hidden="true" style={{ height: gap }} />}
+      {children}
+    </>
+  );
 }
 
 /** A day section's ref: `measure` sizes it for the day list (and lets it go when it unmounts),

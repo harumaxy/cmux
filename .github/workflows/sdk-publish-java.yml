@@ -124,9 +124,7 @@ jobs:
 
       - name: Build cmux-tui server
         working-directory: cmux-tui
-        run: |
-          source "$GITHUB_WORKSPACE/scripts/ci/cargo-mem-env.sh"
-          cargo build -p cmux-tui --bin cmux-tui --locked
+        run: cargo build -p cmux-tui --bin cmux-tui --locked
 
       - name: Java SDK conformance
         run: |
