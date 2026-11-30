@@ -17,7 +17,7 @@ LIBSQLITE3_FLAGS = "-USQLITE_ENABLE_MEMORY_MANAGEMENT"
 # scripts/measure/bin-cmux-compact-unwind.sh checks it. A RUSTFLAGS variable replaces this list, so
 # scripts/cmux-next/build-app-ffi.sh (which sets one) does not get it yet.
 [target.aarch64-apple-darwin]
-rustflags = ["-C", "llvm-args=--emit-compact-unwind-non-canonical"]
+rustflags = ["-C", "llvm-args=--emit-compact-unwind-non-canonical", "--cfg", "tokio_unstable"]
 
 [target.x86_64-apple-darwin]
 rustflags = ["-C", "llvm-args=--emit-compact-unwind-non-canonical"]

@@ -256,6 +256,39 @@ fn runtime_with(daemon: bool, workers: Option<usize>) -> std::io::Result<tokio::
         // which carry the same name, and a park is the stall watch's beat (`daemon/runtime_stall.rs`).
         builder.on_thread_park(crate::daemon::runtime_stall::parked);
         builder.on_thread_unpark(crate::daemon::runtime_stall::unparked);
+        #[cfg(tokio_unstable)]
+        {
+            static T0: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+            static AT: std::sync::LazyLock<
+                std::sync::Mutex<std::collections::HashMap<tokio::task::Id, String>>,
+            > = std::sync::LazyLock::new(Default::default);
+            T0.get_or_init(std::time::Instant::now);
+            builder.on_task_spawn(|meta| {
+                let loc = meta.spawned_at();
+                AT.lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .insert(meta.id(), format!("{}:{}", loc.file(), loc.line()));
+            });
+            builder.on_before_task_poll(|meta| {
+                let t = T0.get_or_init(std::time::Instant::now).elapsed();
+                if t.as_secs() >= 12 {
+                    let at = AT
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .get(&meta.id())
+                        .cloned()
+                        .unwrap_or_default();
+                    eprintln!("TOKIOPOLL-DIAG {:.3}s id={} at={}", t.as_secs_f64(), meta.id(), at);
+                }
+            });
+            builder.on_thread_unpark(|| {
+                let t = T0.get_or_init(std::time::Instant::now).elapsed();
+                if t.as_secs() >= 12 {
+                    eprintln!("UNPARK-DIAG {:.3}s", t.as_secs_f64());
+                }
+                crate::daemon::runtime_stall::unparked();
+            });
+        }
     }
     if let Some(workers) = workers {
         builder.worker_threads(workers);

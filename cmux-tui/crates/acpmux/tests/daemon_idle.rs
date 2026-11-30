@@ -252,6 +252,7 @@ fn acpmux_daemon_idle_has_no_periodic_wakeups() {
         .stderr(std::process::Stdio::inherit())
         .spawn()
         .unwrap();
+    let t0 = std::time::Instant::now();
     let pid = child.id();
     let stdout = child.stdout.take().unwrap();
     let ready = BufReader::new(stdout)
@@ -284,6 +285,7 @@ fn acpmux_daemon_idle_has_no_periodic_wakeups() {
     let mut threads = vec![thread_activity::thread_activity(pid)];
     for _ in 0..WINDOWS {
         std::thread::sleep(WINDOW);
+        eprintln!("WINDOW-DIAG end at {:?}", t0.elapsed());
         marks.push(processes.iter().map(|(_, pid)| usage(*pid)).collect());
         threads.push(thread_activity::thread_activity(pid));
     }
