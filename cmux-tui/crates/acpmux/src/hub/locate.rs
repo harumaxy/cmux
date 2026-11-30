@@ -253,27 +253,27 @@ impl Hub {
         let unfound = || RpcError::not_found(self.unfound(query, None, shown));
         let here = minted_here();
         // Whether `session` of `family`, minted on any of `hosts`, is the id.
-        let hashes = |family: &str, session: &str, hosts: &mut dyn Iterator<Item = &str>| {
-            Iterator::any(hosts, |h| {
-                minted_harnesses(family).any(|harness| key.id(h, harness, session) == id)
-            })
+        let hashes = |family: &str, session: &str, hosts: &[&str]| {
+            hosts
+                .iter()
+                .any(|h| minted_harnesses(family).any(|harness| key.id(h, harness, session) == id))
         };
         let keep = |r: &RemoteSession| {
             r.summary.agent_session_id().is_some_and(|session| {
-                let before = r.summary.ran_on().iter().map(|h| &**h);
-                let mut hosts = std::iter::once(r.peer.as_str()).chain(before);
-                hashes(r.summary.family().unwrap_or_default(), session, &mut hosts)
+                let mut hosts = vec![r.peer.as_str()];
+                hosts.extend(r.summary.ran_on().iter().map(|h| &**h));
+                hashes(r.summary.family().unwrap_or_default(), session, &hosts)
             })
         };
         let row = |s: &Value| {
             let Some(session) = s["agentSessionId"].as_str() else { return false };
-            let before = s["ranOn"].as_array().map(Vec::as_slice).unwrap_or_default();
-            let before = before.iter().filter_map(Value::as_str);
-            let now: Vec<&str> = match s["peer"].as_str() {
+            let mut hosts: Vec<&str> = match s["peer"].as_str() {
                 Some(peer) => vec![peer],
                 None => here.iter().map(String::as_str).collect(),
             };
-            hashes(family_of(s), session, &mut now.into_iter().chain(before))
+            let before = s["ranOn"].as_array().map(Vec::as_slice).unwrap_or_default();
+            hosts.extend(before.iter().filter_map(Value::as_str));
+            hashes(family_of(s), session, &hosts)
         };
         for all in [false, true] {
             let summaries = self.located_summaries_for(&keep, all, own_only);
