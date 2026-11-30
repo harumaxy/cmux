@@ -39,23 +39,73 @@ public nonisolated struct AgentPaneCloudReservationRequest: Equatable, Sendable 
         self.auto = auto as? Bool ?? false
     }
 
+    /// App-owned gate limiting speculative `atOpen` reserves to one active lease across all New Tab panes:
+    /// multiple New Tab panes opening with Cloud selected otherwise each claim a separate warm spare and
+    /// drain the per-user warm pool before the user even types, forcing Send into cold creates.
+    /// Real user intent (`atOpen == false`, e.g. typing) is never blocked and promotes its key out of the
+    /// speculative slot so future New Tabs can reserve again.
+    @MainActor
+    public final class OpenLeaseGate {
+        private var inFlight = false
+        private var activeKey: String?
+        public init() {}
+
+        public func tryBegin(composeKey: String?) -> Bool {
+            guard !inFlight else { return false }
+            if let activeKey, activeKey != composeKey { return false }
+            inFlight = true
+            return true
+        }
+
+        public func finish(composeKey: String?, ok: Bool) {
+            inFlight = false
+            if ok {
+                activeKey = composeKey
+            } else if activeKey == composeKey {
+                activeKey = nil
+            }
+        }
+
+        /// Clears the speculative slot when a key is released, promoted to user intent, or bound by Send.
+        public func clear(composeKey: String?) {
+            guard let composeKey, activeKey == composeKey else { return }
+            activeKey = nil
+        }
+    }
+
     /// Supplies only the native client's trusted platform and human-session credentials to Rust. `install` is the
     /// install token: Rust names the reservation in its team, the one the machine list reads and the spare warm uses.
     /// `reserved`: told the machine a reserve answered, so its login copy starts on that exact machine.
     @MainActor
     public func run(allowed: Bool, binary: URL?, configuration: CloudConfiguration, auth: CloudAuth,
+                    openLeaseGate: OpenLeaseGate? = nil,
                     install: () async throws -> String?, reserved: (@MainActor (String) -> Void)? = nil) async -> [String: Any] {
         guard allowed, let binary, let platform = configuration.artifactsAPIBaseURL() else {
             return AgentPaneReply.failure(code: "cloud_disabled", message: "cloud_disabled")
         }
+        if release {
+            openLeaseGate?.clear(composeKey: composeKey)
+        } else if !atOpen {
+            openLeaseGate?.clear(composeKey: composeKey)
+        }
+        let gatedOpen = atOpen && !release && openLeaseGate != nil
+        if gatedOpen {
+            guard openLeaseGate?.tryBegin(composeKey: composeKey) == true else {
+                Self.log.notice("cloud reserve at open: skipped (an open reserve is already active or in flight)")
+                return AgentPaneReply.failure(code: "unavailable_now", message: "unavailable_now")
+            }
+        }
+        var openSucceeded = false
+        defer { if gatedOpen { openLeaseGate?.finish(composeKey: composeKey, ok: openSucceeded) } }
         // One line as it begins and one as it ends, with its time and outcome: a Send waits on the reserve
         // (cloudComposeReservation.ts), and a slow one used to leave nothing at all in the app log.
         let verb = release ? "release" : (atOpen ? "reserve at open" : "reserve") + (auto ? " for auto" : "")
         let began = ContinuousClock.now
         Self.log.notice("cloud \(verb, privacy: .public): begin")
         let reply = await call(binary: binary, platform: platform, auth: auth, install: install, reserved: reserved)
+        openSucceeded = reply["ok"] as? Bool == true
         let ms = Int((ContinuousClock.now - began) / .milliseconds(1))
-        let outcome = reply["ok"] as? Bool == true ? "ok" : ((reply["error"] as? [String: Any])?["code"] as? String ?? "failed")
+        let outcome = openSucceeded ? "ok" : ((reply["error"] as? [String: Any])?["code"] as? String ?? "failed")
         Self.log.notice("cloud \(verb, privacy: .public): end \(ms, privacy: .public) ms \(outcome, privacy: .public)")
         return reply
     }
