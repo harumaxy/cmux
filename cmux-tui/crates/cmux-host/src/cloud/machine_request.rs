@@ -107,7 +107,8 @@ pub fn reply_named(answer: &Answer, what: &str) -> Value {
         {
             let code = body.pointer("/error/code").and_then(Value::as_str).unwrap_or_default();
             let refused = format!("cmux refused the {what}.");
-            let message = body.pointer("/error/message").and_then(Value::as_str).unwrap_or(&refused);
+            let message =
+                body.pointer("/error/message").and_then(Value::as_str).unwrap_or(&refused);
             if code == "cloud.op.unknown" || code == "op.unknown" {
                 return refusal(
                     "machine.unavailable",

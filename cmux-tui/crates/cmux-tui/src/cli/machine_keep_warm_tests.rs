@@ -29,6 +29,10 @@ fn exit_codes() {
     assert_eq!(exit_code(&json!({"ok": true, "outcome": "ended"})), 0);
     assert_eq!(exit_code(&json!({"ok": true, "outcome": "refused"})), 3);
     let mut out = Vec::new();
-    let code = print(&json!({"ok": true, "outcome": "kept", "message": "awake"}), OutputMode::Human, &mut out);
+    let code = print(
+        &json!({"ok": true, "outcome": "kept", "message": "awake"}),
+        OutputMode::Human,
+        &mut out,
+    );
     assert_eq!((code, String::from_utf8(out).unwrap()), (0, "kept: awake\n".to_owned()));
 }

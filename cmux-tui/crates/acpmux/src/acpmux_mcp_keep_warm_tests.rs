@@ -2,7 +2,8 @@ use super::*;
 
 #[test]
 fn kept_is_a_result() {
-    let ok = result_for(&json!({"ok": true, "outcome": "kept", "message": "awake", "machine": "vm_1"}));
+    let ok =
+        result_for(&json!({"ok": true, "outcome": "kept", "message": "awake", "machine": "vm_1"}));
     assert_eq!(ok["isError"], false);
     assert_eq!(ok["content"][0]["text"], "kept: awake");
 }

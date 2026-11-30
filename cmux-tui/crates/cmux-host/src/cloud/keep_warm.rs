@@ -34,16 +34,16 @@ pub fn check_ask(value: &Value) -> Result<KeepWarmAsk, String> {
     }
     let hours = match value.get("hours").and_then(Value::as_f64) {
         Some(h) if (0.0..=MAX_HOURS).contains(&h) => h,
-        Some(_) => return Err("machine_keep_warm hours must be from 0 to 24 (0 ends it)".to_owned()),
+        Some(_) => {
+            return Err("machine_keep_warm hours must be from 0 to 24 (0 ends it)".to_owned());
+        }
         None => return Err("machine_keep_warm needs hours (0 to 24; 0 ends it)".to_owned()),
     };
     let why = match value.get("for") {
         Some(Value::String(s)) if !s.trim().is_empty() && s.chars().count() <= 500 => s.trim(),
         _ => {
-            return Err(
-                "machine_keep_warm needs for: what must keep running, 1 to 500 characters"
-                    .to_owned(),
-            );
+            return Err("machine_keep_warm needs for: what must keep running, 1 to 500 characters"
+                .to_owned());
         }
     };
     let mut out = Map::new();
