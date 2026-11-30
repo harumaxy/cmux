@@ -7,20 +7,24 @@
 import { useEffect, useRef, useState } from "react";
 import { componentEntry } from "../../gallery/format";
 import { declareMove } from "../../layout/motionContract";
+import { autoOfferedHere } from "./autoCloud";
 import { AutoIcon } from "./AutoWhere";
 import { EnvironmentIcon, EnvironmentPicker } from "./EnvironmentPicker";
 import { LocationFace } from "./ComposerContext";
 import type { RunMode } from "./sandboxRun";
 
 /// closed: the chip; menu: the main list open; places: the Auto list open.
-type Props = { open: "closed" | "menu" | "places"; picked: boolean; gate: boolean };
+/// cloudPage: the menu on a Cloud chat's own page, where Auto shows only with AutoCloud on (autoOfferedHere).
+type Props = { open: "closed" | "menu" | "places"; picked: boolean; gate: boolean; cloudPage?: boolean };
 
 const ENVIRONMENTS = [
   { id: "local", label: "This Mac", kind: "local" as const, connected: true },
   { id: "build-box", label: "build box", kind: "ssh" as const, connected: true },
 ];
 
-function Picker({ open, picked, gate }: Props) {
+function Picker({ open, picked, gate, cloudPage }: Props) {
+  const offered =
+    !cloudPage || autoOfferedHere({ autoCloud: gate, cloudOfferable: false, newChat: true, cloudChatPage: true });
   const [auto, setAuto] = useState(picked);
   const [mode, setMode] = useState<RunMode>("persistent");
   const box = useRef<HTMLDivElement>(null);
@@ -66,7 +70,9 @@ function Picker({ open, picked, gate }: Props) {
           mode,
           onMode: setMode,
           sandbox: false,
-          auto: { picked: auto, onPick: setAuto, look: "orbit", ...(gate ? { cloud: true } : {}) },
+          ...(offered
+            ? { auto: { picked: auto, onPick: setAuto, look: "orbit" as const, ...(gate ? { cloud: true } : {}) } }
+            : {}),
         }}
       />
     </div>
@@ -119,6 +125,14 @@ export default componentEntry<Props>({
     "gated-off": {
       note: "Key off or no active plan: the menu as it shipped, Auto one plain row with no chevron.",
       props: { open: "menu", picked: false, gate: false },
+    },
+    "cloud-chat-page": {
+      note: "RFD 0168 piece 2b: a new chat on a Cloud chat's own page with AutoCloud on: Auto shows, and its chat lands on a fork of that machine.",
+      props: { open: "menu", picked: false, gate: true, cloudPage: true },
+    },
+    "cloud-chat-page-off": {
+      note: "The same Cloud chat's page with AutoCloud off: no Auto row, as it shipped.",
+      props: { open: "menu", picked: false, gate: false, cloudPage: true },
     },
   },
 });
