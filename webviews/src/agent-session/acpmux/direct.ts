@@ -9724,7 +9724,7 @@ export class AcpmuxDirectClient {
       // The event at attach's lastSeq may be newer than the options it names (acpmux numbers the
       // event before writing them): only earlier events are history.
       if (!Array.isArray(update.configOptions) || (event.seq && event.seq < this.configSeq)) return;
-      this.summary = { ...this.summary, configOptions: update.configOptions, pendingEffort: undefined };
+      this.summary = { ...this.summary, configOptions: update.configOptions };
       if (event.seq) this.configSeq = event.seq;
       return;
     }
@@ -11442,7 +11442,6 @@ export class AcpmuxDirectClient {
           // From Claude Code's last init line.
           ...(start ? { sessionStart: start } : {}),
           effort: effort?.currentValue,
-          pendingEffort: text(summary.pendingEffort),
           // `audio` iff takesAudio.
           promptCapabilities: summary.agentCapabilities?.promptCapabilities && {
             ...summary.agentCapabilities.promptCapabilities,
@@ -16184,7 +16183,7 @@ export class AcpmuxDirectClient {
     // `summary` is the selected chat's: during a hold it is already the next chat, not the one acted on.
     if (generation !== this.selectionGeneration || sessionId !== this.selectedSessionId) return;
     if (!Array.isArray(result?.configOptions)) return;
-    this.summary = { ...this.summary, configOptions: result.configOptions, pendingEffort: undefined };
+    this.summary = { ...this.summary, configOptions: result.configOptions };
     this.emit();
   }
   /** The harness and model catalog: server state cached with TanStack Query (catalog.ts), so connect doesn't wait.

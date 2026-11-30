@@ -67,16 +67,6 @@ pub(super) fn model_applied(session: &Session, model: &str) {
     applied.effort = None;
 }
 
-/// An attaching new chat already has an authoritative start effort. Keep that answer in
-/// its first listed/attached summary until any options arrive, including an empty list.
-/// No config read on the render path; the create resolved the value before publishing it.
-pub(super) fn pending_effort(session: &Session, meta: &SessionMeta) -> Option<String> {
-    if meta.turn_count != 0 || meta.config_options.is_some() {
-        return None;
-    }
-    session.pending_start_effort.get().cloned()
-}
-
 /// Env keys that choose a harness's main model (not a background or
 /// subagent model such as `ANTHROPIC_SMALL_FAST_MODEL`).
 const MAIN_MODEL_ENV: [&str; 5] =
@@ -522,7 +512,3 @@ pub(super) fn offers(reported: &[String], curated: &[String], model: &str) -> bo
     }
     reported.iter().any(|r| names(r, model))
 }
-
-#[cfg(test)]
-#[path = "start_defaults_pending_effort_tests.rs"]
-mod pending_effort_tests;
