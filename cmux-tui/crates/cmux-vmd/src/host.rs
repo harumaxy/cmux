@@ -548,6 +548,7 @@ impl Host {
             }
         });
         abuse::spawn_sweep(&host);
+        abuse::spawn_mining(&host);
         let weak = Arc::downgrade(&host);
         host.scope.spawn_until_cancelled("console-cap", async move {
             let mut tick = tokio::time::interval(CONSOLE_SWEEP);
