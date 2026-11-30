@@ -42,15 +42,13 @@ fn plan_ids_map_to_tiers() {
 }
 
 #[test]
-fn table_matches_the_decided_starting_points() {
-    assert_eq!(caps(Tier::Plus).active_ram_mb, 16 * G);
-    assert_eq!(caps(Tier::Pro).active_ram_mb, 48 * G);
-    assert_eq!(caps(Tier::Max).active_ram_mb, 128 * G);
+fn table_matches_the_rfd() {
+    assert_eq!(caps(Tier::Plus), Caps { active_ram_mb: 128 * G, burst_ram_mb: 32 * G, machines: 10, disk_mb: 200 * G });
+    assert_eq!((caps(Tier::Pro).active_ram_mb, caps(Tier::Pro).machines, caps(Tier::Pro).disk_mb), (512 * G, 40, 500 * G));
+    assert_eq!((caps(Tier::Max).active_ram_mb, caps(Tier::Max).machines, caps(Tier::Max).disk_mb), (1024 * G, 100, 2048 * G));
     for w in TABLE.windows(2) {
         let (a, b) = (w[0].1, w[1].1);
-        assert!(
-            a.active_ram_mb < b.active_ram_mb && a.machines < b.machines && a.disk_mb < b.disk_mb
-        );
+        assert!(a.active_ram_mb < b.active_ram_mb && a.machines < b.machines && a.disk_mb < b.disk_mb);
     }
 }
 
