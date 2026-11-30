@@ -55,6 +55,17 @@ cmux machine replace --for \"docker daemon hangs, reboot did not help\"
 A fresh machine is made from this one's disk, the same size; this one is stopped, not deleted.
 Your files come along; running processes and this session do not. The answer names the new
 machine. Agents can call the `machine_replace` tool (acpmux MCP) instead.
+
+## Must it stay awake?
+
+An idle machine pauses. When work must keep running past that (a soak, a long download):
+
+```
+cmux machine keep-warm --hours 4 --for \"overnight soak\"
+```
+
+Or the `machine_keep_warm` tool. It stays awake that long (at most 24 h), billed at its size
+while it runs; the answer says the $/h. `--hours 0` ends it. A person's pause still pauses it.
 "
     )
 }

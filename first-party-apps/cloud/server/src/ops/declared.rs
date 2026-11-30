@@ -222,6 +222,12 @@ const OPS: &[(&str, &[&str], &[&str])] = &[
         VM_SELF,
         &["cloud.machine.not_found", "cloud.rate_limited", "validation.invalid"],
     ),
+    // `cmux machine keep-warm` from the agent on the machine (RFD 0214 sections 9, 13).
+    (
+        "cloud.vm.machine.keep_warm",
+        VM_SELF,
+        &["cloud.machine.not_found", "cloud.rate_limited", "validation.invalid"],
+    ),
     // `cmux machine replace` from the agent on a wedged machine: a fresh one from its disk, this one paused.
     (
         "cloud.vm.machine.replace",

@@ -272,6 +272,60 @@ wire_errors! {
 }
 
 wire_op! {
+    /// Keep this machine awake for N hours (at most 24): no idle or backstop pause until then, billed at its size while it runs; 0 hours ends it. A person's pause still pauses it. No idempotency key: a report or event is a fresh fact and nothing replays. VM installs only (kind vm, grant vm-self, its own bound machine).
+    CloudVmMachineKeepWarmOp {
+        name: "cloud.vm.machine.keep_warm",
+        class: Mutation,
+        idempotency: None,
+        owner: "cloud:CloudDO",
+        risk: "execute",
+        principals: [Install],
+        params: CloudVmMachineKeepWarmParams,
+        result: CloudVmMachineKeepWarmResult,
+        error: CloudVmMachineKeepWarmError,
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct CloudVmMachineKeepWarmParams {
+    pub machine: MachineId,
+    pub hours: WireNumber,
+    pub r#for: String,
+}
+
+wire_enum! {
+    CloudVmMachineKeepWarmResultOutcome {
+        Kept = "kept",
+        Ended = "ended",
+        Refused = "refused",
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct CloudVmMachineKeepWarmResult {
+    pub outcome: CloudVmMachineKeepWarmResultOutcome,
+    pub message: String,
+    pub machine: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usd_per_hour: Option<WireNumber>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+}
+
+wire_errors! {
+    /// The error codes cloud.vm.machine.keep_warm declares.
+    CloudVmMachineKeepWarmError {
+        AuthForbidden = "auth.forbidden",
+        AuthUnauthenticated = "auth.unauthenticated",
+        CloudMachineNotFound = "cloud.machine.not_found",
+        CloudRateLimited = "cloud.rate_limited",
+        ValidationInvalid = "validation.invalid",
+    }
+}
+
+wire_op! {
     /// Replace this wedged machine: a fresh VM from its disk (snapshot), the same size and creator; the old one is stopped, not deleted. Answers the new machine's id. No idempotency key: a report or event is a fresh fact and nothing replays. VM installs only (kind vm, grant vm-self, its own bound machine).
     CloudVmMachineReplaceOp {
         name: "cloud.vm.machine.replace",
@@ -845,53 +899,4 @@ wire_op! {
 pub struct ConversationImportCommitParams {
     pub id: ConversationId,
     pub last_seq: i64,
-}
-
-wire_errors! {
-    /// The error codes conversation.import.commit declares.
-    ConversationImportCommitError {
-        Archived = "archived",
-        AuthForbidden = "auth.forbidden",
-        AuthUnauthenticated = "auth.unauthenticated",
-        Forbidden = "forbidden",
-        IdempotencyConflict = "idempotency.conflict",
-        ImportOutOfOrder = "import_out_of_order",
-        KindForbids = "kind_forbids",
-        NotParticipant = "not_participant",
-        OwnerUnreachable = "owner.unreachable",
-        UnknownConversation = "unknown_conversation",
-        ValidationInvalid = "validation.invalid",
-    }
-}
-
-wire_op! {
-    /// Page the current members in join order (default 200, at most 1000); pass next as after for the next page. Works for every conversation; a large group's head carries only a roster.
-    ConversationMembersOp {
-        name: "conversation.members",
-        class: Read,
-        idempotency: Forbidden,
-        owner: "cloud:ConversationDO",
-        risk: "read",
-        principals: [Session, Install],
-        params: ConversationMembersParams,
-        result: ConversationMembersResult,
-        error: ConversationMembersError,
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct ConversationMembersParams {
-    pub conversation: ConversationId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub after: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limit: Option<i64>,
-}
-
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct ConversationMembersResult {
-    pub members: Vec<HomeParticipant>,
-    pub member_count: i64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub next: Option<i64>,
 }
