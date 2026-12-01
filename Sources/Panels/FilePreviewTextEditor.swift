@@ -507,7 +507,8 @@ final class SavingTextView: NSTextView {
     }
 
     override func scrollWheel(with event: NSEvent) {
-        guard FilePreviewInteraction.hasZoomModifier(event) else {
+        // Cmd is reserved for editor shortcuts; only Option+scroll zooms the text.
+        guard event.modifierFlags.intersection(.deviceIndependentFlagsMask).contains(.option) else {
             super.scrollWheel(with: event)
             return
         }
