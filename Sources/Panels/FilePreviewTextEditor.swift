@@ -500,28 +500,12 @@ final class SavingTextView: NSTextView {
         return super.performKeyEquivalent(with: event)
     }
 
-    override func magnify(with event: NSEvent) {
-        let factor = 1.0 + event.magnification
-        guard factor.isFinite, factor > 0 else { return }
-        adjustPreviewFontSize(by: factor)
-    }
+    // Pinch, two-finger double-tap (smart magnify) and modifier+scroll zoom are
+    // intentionally disabled: they trigger accidentally on a trackpad.
+    // Text zoom is keyboard-only (Cmd +/-/0).
+    override func magnify(with event: NSEvent) {}
 
-    override func scrollWheel(with event: NSEvent) {
-        // Cmd is reserved for editor shortcuts; only Option+scroll zooms the text.
-        guard event.modifierFlags.intersection(.deviceIndependentFlagsMask).contains(.option) else {
-            super.scrollWheel(with: event)
-            return
-        }
-        adjustPreviewFontSize(by: FilePreviewInteraction.zoomFactor(forScroll: event))
-    }
-
-    override func smartMagnify(with event: NSEvent) {
-        if previewFontSize == Self.defaultPreviewFontSize {
-            _ = setPreviewFontSize(18)
-        } else {
-            _ = resetPreviewFontSize()
-        }
-    }
+    override func smartMagnify(with event: NSEvent) {}
 
     @discardableResult
     func zoomPreviewFontIn() -> Bool {
