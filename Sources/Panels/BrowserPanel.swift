@@ -3144,6 +3144,8 @@ final class BrowserPanel: Panel, ObservableObject {
 
         let webView = CmuxWebView(frame: .zero, configuration: config, host: CmuxWebViewAppHost())
         webView.allowsBackForwardNavigationGestures = true
+        // Enables trackpad smart zoom (two-finger double-tap) and pinch, like Safari.
+        webView.allowsMagnification = true
         if #available(macOS 13.3, *) {
             webView.isInspectable = true
         }

@@ -70,6 +70,7 @@ final class BrowserPopupWindowController: NSObject, NSWindowDelegate {
         // shared cookie/storage scope and opener linkage.
         let webView = CmuxWebView(frame: .zero, configuration: configuration, host: CmuxWebViewAppHost())
         webView.allowsBackForwardNavigationGestures = true
+        webView.allowsMagnification = true
         if #available(macOS 13.3, *) {
             webView.isInspectable = true
         }
